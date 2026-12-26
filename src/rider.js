@@ -44,6 +44,7 @@ void main() {
   float l = dot(c, vec3(.3, .5, .2)); c = mix(c * 1.25, uCloth * (.25 + l * 5.5), t.b * .96); float rough = mix(.62 - .25 * smoothstep(.0, .12, l) * (1. - t.b), .82, t.b);
   float wet = uSky.w * .7; c *= 1. - .35 * wet; rough = mix(rough, .35, wet); float ao = vA * vA * .85 + .1; vec3 v = normalize(uCam.xyz - vP);
   vec3 r = lit(c, n, vP, rough, vec3(.04), 0., sunAt(vP, normalize(vN)), ao); r += irr(-v) * pow(edgeOn(n, v), 4.) * .30 * ao; // ворс и кромка против света
+  float kf = .5 + .5 * dot(n, normalize(v + vec3(0., .35, 0.))); r += c * vec3(1.05, .74, .46) * uSun.w * kf * kf * .30; // ночью лица и спины подсвечены фонарями метлы
   r = mix(r, uGlow.rgb * 1.6, uGlow.w * pow(edgeOn(n, v), 1.5) * .8);
   o = vec4(fog(r, vP), 1.);
 }`;
@@ -84,6 +85,7 @@ void main() {
   c = mix(c, uTrim * (.6 + .6 * wv), gold); metal = gold * .6; rough = mix(rough, .52, gold); f0 = mix(f0, uTrim, metal);
   float vis = sunAt(vP, g * side), fold = clamp(1. - fwidth(g.x + g.z) * 1.5, .55, 1.); vec3 r = lit(c, n, vP, rough, f0, metal, vis, .92 * fold * mix(1., .62 + .38 * dale, am));
   float back = max(dot(-n, uSun.xyz), 0.); r += c * uSunC.rgb * vis * back * .20 / PI * (1. - gold); r += c * irr(-n) * .22; r += irr(n) * pow(clamp(1. - abs(dot(n, v)), 0., 1.), 3.) * .20 * uCloth * 2.; // просвет ткани и ворс
+  float kf = .5 + .5 * dot(n, normalize(v + vec3(0., .35, 0.))); r += c * vec3(1.05, .74, .46) * uSun.w * kf * kf * .26;
   r += uMagic.rgb * uMagic.a * tr * 1.4; r *= 1. - .25 * uSky.w; o = vec4(fog(r, vP), 1.);
 }`;
 const V_DRAGON = HEAD + FRAME + `
@@ -264,6 +266,7 @@ class Guest {
     const G = this.G, T = t + this.seed * 1.7, k = Math.min(1, dt * 11), ride = o.mode === 'ride', jump = o.mode === 'jump', wv = (f, p) => Math.sin(T * f + p), S = G.swing; this.shock = Math.max(0, this.shock - dt * 1.15); this.ch = Math.max(0, this.ch - dt * 1.1); this.flash[3] *= Math.exp(-dt * 5);
     let aL, aR, fw = 0.55, yaw = 0, nod = 0, roll = 0, legs = wv(3.1, 1) * 0.16, lean = 0; const joy = o.joy === undefined ? 1 : o.joy, sh = Math.min(1, this.shock * 1.4), ch = Math.min(1, this.ch * 1.5);
     if (o.mode === 'hail') { const g = joy > 0.35 ? 1 : 0; aL = g ? 0.42 + 0.40 * S * wv(7.4, 0) : 1.9 + 0.1 * wv(2, 0); aR = g ? 0.42 + 0.40 * S * wv(7.4, 1.9) : 0.35 + 0.22 * wv(13, 0); roll = 0.10 * wv(3.7, 0); nod = -0.08 + 0.07 * wv(7.4, 1); legs = 0.25 * wv(6.2, 0); lean = 0.06 * wv(3.7, 1); }
+    else if (o.mode === 'hang') { aL = 0.05 + 0.04 * wv(3, 0); aR = 0.62 + 0.42 * S * wv(9, 0); nod = -0.16; roll = 0.12 * wv(3.7, 0); legs = 0.45 * wv(4.4, 0); lean = 0.10 * wv(2.2, 1); } // одна рука держит зонт, другая машет
     else if (jump) { aL = 0.05 + 0.2 * wv(19, 0); aR = 0.05 + 0.2 * wv(19, 1.4); nod = -0.30; legs = 0.55 * wv(15, 0); lean = 0.12; }
     else {
       const calm = G.shy * (1 - 0.5 * joy) + (1 - joy) * 0.5, hold = 2.02; aL = lerp(0.95 + 0.42 * S * wv(2.3, 0), hold, clamp(calm, 0, 1)); aR = lerp(1.05 + 0.42 * S * wv(2.0, 2.2), hold, clamp(calm + 0.15, 0, 1)); fw = 0.8;
@@ -286,7 +289,10 @@ class Guest {
   }
   frame_(p, X, Y, Z, s) { M4.frame(this.M, p, X, Y, Z, s); this.at = p; const h = this.puppet ? this.G.h * 0.42 * s / this.G.h : 0.5 * s; this.c = [p[0] + Y[0] * h, p[1] + Y[1] * h, p[2] + Y[2] * h]; }
   stand(p, yaw, s) { // yaw: куда смотрит, (sin, cos)
-    const Z = [Math.sin(yaw), 0, Math.cos(yaw)], X = [Z[2], 0, -Z[0]]; this.air = false; if (this.P) { const a = yaw + 1.2, f = [Math.sin(a), 0, Math.cos(a)], x = [f[2], 0, -f[0]]; this.broom = true; return this.frame_([p[0], p[1] + 0.35, p[2]], x, [0, 1, 0], f, s); }
+    const Z = [Math.sin(yaw), 0, Math.cos(yaw)], X = [Z[2], 0, -Z[0]]; this.air = false; if (this.P && this.hang) { // студентка в сальто или на зонте: руки вверху, ноги вперёд
+      const w = (this.flip || 0) - 1.15, c = Math.cos(w), q = Math.sin(w), Y = [Z[0] * q, c, Z[2] * q], F = [Z[0] * c, -q, Z[2] * c], o = [p[0] - Y[0] * 0.5 * s, p[1] + (0.62 - Y[1] * 0.5) * s, p[2] - Y[2] * 0.5 * s]; this.broom = false; this.hand = [0, 1, 2].map((i) => o[i] + (Y[i] * 0.26 + F[i] * 0.37) * s); return this.frame_(o, X, Y, F, s); }
+    if (this.P) { const a = yaw + 1.2, f = [Math.sin(a), 0, Math.cos(a)], x = [f[2], 0, -f[0]]; this.broom = true; return this.frame_([p[0], p[1] + 0.35, p[2]], x, [0, 1, 0], f, s); }
+    if (this.flip) { const c = Math.cos(this.flip), q = Math.sin(this.flip), h = this.G.h * 0.45 * s, Y = [Z[0] * q, c, Z[2] * q], F = [Z[0] * c, -q, Z[2] * c]; this.frame_([p[0] + (0 - Y[0]) * h, p[1] + (1 - Y[1]) * h, p[2] + (0 - Y[2]) * h], X, Y, F, s * this.G.h); return; } // сальто вокруг середины тела
     this.frame_(p, X, [0, 1, 0], Z, s * this.G.h);
   }
   seat(fl, k) { // k 0…1 — прыжок со стоянки на метлу, 1 — сидит

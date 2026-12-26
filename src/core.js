@@ -49,14 +49,17 @@ const CFG = {
   ringY: 6.5,          // высота кольца над помостом, м
   boardT: 0.95,        // посадка: пассажир летит на метлу, с
   slow: 0.42,          // замедление времени на посадке и высадке
+  nextR: 560,          // следующий клиент ждёт не дальше этого от места высадки (по дороге, с поправкой на разворот), м
+  dropT: 0.36,         // сколько игрового времени длится замедление высадки, с
   over: 22,            // сколько секунд сверх смены даётся довезти последнего
   // деньги
   fare0: 16,           // посадка, монет
   fareM: 0.052,        // за метр пути
   mailPay: 13,         // за посылку
-  mailR: 19,           // с какого расстояния посылка бросается сама, м
+  mailR: 19,           // с какого расстояния посылка сама летит в трубу или окно, м
+  mailAir: 13,         // то же для ящика на шаре, м
 };
-const COST = [240, 380, 540, 720, 920]; // цена уровней 1–5 в мастерской
+const COST = [260, 440, 680, 960, 1300]; // цена уровней 1–5 в мастерской
 
 /* ---------- Арифметика ---------- */
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, t) => a + (b - a) * t, ease = (t) => t * t * (3 - 2 * t), step01 = (a, b, v) => ease(clamp((v - a) / (b - a), 0, 1));
@@ -142,6 +145,8 @@ const STOPS = [
   { id: 'bank', at: [1297, -577], name: 'Гоблинский банк', en: 'Goblin bank' },
   { id: 'hut', at: [-1082, 288], name: 'Избушка', en: 'Witch hut' },
   { id: 'post', at: [-236, 128], name: 'Совиная почта', en: 'Owl post' },
+  { id: 'meadow', at: [565, -95], name: 'Дальний луг', en: 'Far Meadow' },
+  { id: 'via', at: [1140, -208], name: 'Старый виадук', en: 'Old viaduct' },
 ];
 /* Дорога: от стоянки, к стоянке, точки между ними, чем занята: [что, сколько, с какой доли пути, до какой] */
 const ROADS = [
@@ -158,20 +163,22 @@ const ROADS = [
   ['arena', 'hut', [[-830, 40, 22, 1], [-880, 42, 27, 1], [-940, 84, 12], [-1004, 160, 9], [-1056, 236, 9]], [['trunk', 5, 0.40, 0.88], ['log', 2, 0.50, 0.80]]],
   ['observ', 'mill', [[-600, -552, 72, 1], [-588, -520, 88, 1], [-556, -474, 74, 1], [-490, -410, 14], [-410, -346, 12], [-352, -296, 14]], [['rock', 4, 0.36, 0.74]]],
   ['mill', 'bridge', [[-250, -276, 10], [-150, -296, 10], [-40, -320, 12], [60, -346, 12]], [['trunk', 5, 0.16, 0.80], ['log', 2, 0.30, 0.70]]],
-  ['mill', 'station', [[-250, -250, 10], [-150, -236, 11], [-40, -226, 44, 1], [60, -232, 36, 1], [123, -235, 34, 1], [200, -226, 38, 1], [300, -190, 14], [400, -176, 14], [500, -196, 14], [600, -236, 16], [680, -276, 110, 1]], [['spire', 6, 0.10, 0.34], ['rock', 5, 0.58, 0.86]]],
+  ['mill', 'meadow', [[-250, -250, 10], [-150, -236, 11], [-40, -226, 44, 1], [60, -232, 36, 1], [123, -235, 34, 1], [200, -226, 38, 1], [300, -190, 14], [400, -160, 13], [490, -124, 10]], [['spire', 6, 0.10, 0.40], ['rock', 5, 0.66, 0.90]]],
   ['bridge', 'yard', [[146, -290, 109, 1], [150, -210, 107, 1], [170, -145, 104, 1], [210, -118, 100, 1], [250, -84, 96, 1], [270, -30, 91, 1], [264, 28, 84, 1]], [['lamp', 6, 0.10, 0.86]]],
   ['bridge', 'nursery', [[150, -400, 11], [140, -470, 10], [122, -520, 92, 1]], [['spire', 4, 0.16, 0.70]]],
-  ['nursery', 'station', [[118, -600, 92, 1], [150, -652, 11], [250, -664, 11], [380, -610, 11], [500, -520, 11], [600, -430, 13], [670, -350, 112, 1]], [['spire', 9, 0.18, 0.86], ['jet', 4, 0.10, 0.40]]],
-  ['nursery', 'mill', [[122, -520, 92, 1], [70, -494, 11], [-40, -470, 10], [-150, -410, 10], [-240, -326, 10]], [['trunk', 5, 0.22, 0.84], ['jet', 3, 0.12, 0.34]]],
-  ['station', 'bank', [[790, -262, 112, 1], [870, -246, 108, 1], [980, -236, 100, 1], [1080, -238, 88, 1], [1128, -262, 86, 1], [1132, -300, 86, 1], [1138, -350, 88, 1], [1172, -420, 98, 1], [1218, -482, 104, 1], [1262, -542, 110, 1]], [['rope', 2, 0.66, 0.86], ['fall', 5, 0.60, 0.94]]],
-  ['station', 'yard', [[700, -250, 112, 1], [620, -200, 18], [520, -150, 14], [440, -84, 7], [380, -110, 34, 1], [300, -130, 74, 1], [246, -128, 90, 1], [214, -100, 91.5, 1], [199, -66, 91, 1], [198, -40, 90, 1], [198, -14, 90, 1], [198, 24, 90, 1], [204, 46, 89, 1], [222, 62, 84, 1]], [['column', 4, 0.26, 0.42], ['rock', 3, 0.44, 0.58]]],
-  ['bank', 'inn', [[1262, -542, 110, 1], [1210, -472, 102, 1], [1160, -400, 96, 1], [1134, -330, 88, 1], [1132, -300, 86, 1], [1130, -230, 84, 1], [1120, -120, 15], [1126, -20, 15], [1080, 90, 15], [1010, 210, 12], [900, 320, 5], [740, 390, 4], [580, 420, 8], [450, 440, 60, 1], [376, 448, 88, 1]], [['fall', 4, 0.06, 0.22], ['rope', 3, 0.26, 0.46], ['tentacle', 4, 0.60, 0.80]]],
+  ['nursery', 'station', [[118, -600, 92, 1], [150, -652, 11], [250, -664, 11], [380, -610, 11], [500, -520, 11], [600, -430, 13], [670, -350, 112, 1]], [['jet', 3, 0.17, 0.36], ['spire', 7, 0.44, 0.88]]],
+  ['nursery', 'mill', [[122, -520, 92, 1], [70, -494, 11], [-40, -470, 10], [-150, -410, 10], [-240, -326, 10]], [['jet', 3, 0.10, 0.32], ['trunk', 4, 0.44, 0.86]]],
+  ['station', 'via', [[790, -262, 112, 1], [870, -246, 108, 1], [980, -232, 98, 1], [1070, -216, 80, 1]], [['rock', 3, 0.40, 0.78]]],
+  ['meadow', 'yard', [[500, -116, 10], [440, -84, 7], [380, -110, 34, 1], [300, -130, 74, 1], [246, -128, 90, 1], [214, -100, 91.5, 1], [199, -66, 91, 1], [198, -40, 90, 1], [198, -14, 90, 1], [198, 24, 90, 1], [204, 46, 89, 1], [222, 62, 84, 1]], [['column', 3, 0.08, 0.24], ['rock', 3, 0.28, 0.46]]],
+  ['via', 'inn', [[1124, -120, 15], [1126, -20, 15], [1080, 90, 15], [1010, 210, 12], [900, 320, 5], [740, 390, 4], [580, 420, 8], [450, 440, 60, 1], [376, 448, 88, 1]], [['rope', 3, 0.12, 0.34], ['tentacle', 4, 0.54, 0.78]]],
   ['hut', 'abbey', [[-1070, 370, 9], [-1000, 470, 6], [-880, 540, 4], [-740, 582, 4], [-600, 600, 5], [-530, 598, 11, 1]], [['spout', 4, 0.26, 0.76]]],
   ['yard', 'astro', [[256, 102, 86, 1], [240, 138, 102, 1], [206, 154, 118, 1], [178, 138, 131, 1]], [['lamp', 3, 0.26, 0.76]]],
   ['astro', 'inn', [[176, 122, 134, 1], [180, 180, 112, 1], [214, 260, 72, 1], [262, 340, 58, 1], [318, 380, 72, 1], [354, 408, 87, 1]], [['rock', 4, 0.34, 0.80]]],
   ['mill', 'post', [[-296, -200, 10], [-284, -120, 10], [-262, -20, 12], [-250, 50, 21, 1], [-248, 98, 21, 1]], [['trunk', 4, 0.20, 0.80]]],
   ['mill', 'arena', [[-352, -240, 11], [-450, -180, 10], [-560, -90, 10], [-640, -4, 14], [-680, 34, 29, 1], [-716, 40, 23, 1]], [['spire', 5, 0.20, 0.72]]],
   ['farm', 'pier', [[-400, 936, 8], [-300, 880, 5], [-160, 850, 4], [0, 836, 4], [160, 806, 4], [290, 770, 5], [350, 752, 8]], [['spout', 4, 0.24, 0.78]]],
+  ['via', 'bank', [[1132, -262, 82, 1], [1132, -300, 85, 1], [1138, -350, 88, 1], [1172, -420, 98, 1], [1218, -482, 104, 1], [1262, -542, 110, 1]], [['rope', 2, 0.40, 0.68], ['fall', 5, 0.34, 0.90]]],
+  ['station', 'meadow', [[700, -250, 112, 1], [640, -180, 20]], []],
 ];
 /* Лихие места: пролёт насквозь — трюк. n — ось пролёта, r — радиус */
 const GATES = [
@@ -262,6 +269,8 @@ function roadNear(x, y, z, R, flat) { // ближайшая точка сети 
 const PRKIND = { // размеры препятствий: радиус, запас высоты над тропой
   column: [1.15, 7], spire: [1.7, 9], trunk: [1.35, 16], rock: [2.7, 0], lamp: [1.6, 0], tentacle: [1.15, 6], log: [0.75, 0], rope: [0.9, 0], spout: [1.35, 0], fall: [1.7, 0], jet: [1.5, 0], ghost: [1.2, 0],
 };
+/* Препятствия, снятые по прогону ботов (tools/cuts.mjs): стояли на слишком крутом изгибе, и метла цепляла их раз за разом */
+const CUT = new Set(['3l52-','3l189-','10t95-','16s108+','3t199-','15s18+','10l84-','15s18-','10t45-','15s38-','3t199+','17t60+','4c57+','10t57-','20r34-','3l95-','20r69-','3l143-','8c34+','3t96-','8c77+','10t82-','3t144+','10l49-']);
 function buildCity() {
   if (CITY.ready) return CITY; const C = CITY; C.roads = []; C.props = []; C.grid = new Map(); C.rgrid = new Map(); C.stops = {};
   for (const s of STOPS) { const y = s.at.length > 2 ? s.at[2] : floorAt(s.at[0], s.at[1]) + 0.55; C.stops[s.id] = { ...s, p: [s.at[0], y, s.at[1]], ring: [s.at[0], y + CFG.ringY, s.at[1]], roads: [] }; }
@@ -280,7 +289,7 @@ function buildCity() {
       else if (kind === 'log' || kind === 'rope') { const w = kind === 'log' ? 11 : 29; if (kind === 'log') o.y = Math.max(gy, 0) + 8.2 + 3 * seed; o.w = w; if (wallAt(x, o.y, z) < 8) return; o.body = [{ t: 'b', a: [x - rx * w, o.y, z - rz * w, x + rx * w, o.y, z + rz * w, kind === 'log' ? r : 1.0] }]; if (kind === 'log') for (const s of [-1, 1]) o.body.push({ t: 'c', a: [x + rx * s * (w + 0.5), z + rz * s * (w + 0.5), 1.2, gy - 2, o.y + 14] }); }
       else if (kind === 'fall') o.y1 = p[1] + 46 + 14 * seed;
       else if ((kind === 'tentacle' || kind === 'spout') && gy > -3) return;
-      addProp(o);
+      o.key = ri + kind[0] + i + (off > 0 ? '+' : '-'); if (CUT.has(o.key)) return; addProp(o);
     };
     for (const [i, kind] of plan) {
       const wide = kind === 'log' || kind === 'rope', twin = PRKIND[kind][0] + 6.6, pair = !wide && !MOVING[kind] && (i - solo) * GAP < 60;
@@ -289,7 +298,13 @@ function buildCity() {
   });
   C.roads = base.map((P, ri) => { const Q_ = even(relax(soften(relax(P, 26, 3, P.length - 4)), 2, 3, P.length - 4, 0.1)), n = Q_.length, p = new Float32Array(n * 3); Q_.forEach((q, i) => p.set(q, i * 3)); const r = { id: ri, a: ROADS[ri][0], b: ROADS[ri][1], n, p, len: (n - 1) * GAP }; C.stops[r.a].roads.push(ri); C.stops[r.b].roads.push(ri); return r; });
   C.roads.forEach((r, ri) => { for (let i = 0; i < r.n; i++) { const x = r.p[i * 3], z = r.p[i * 3 + 2]; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = pkey(x + a * PCELL, z + b * PCELL); let L = C.rgrid.get(k); if (!L) C.rgrid.set(k, L = []); L.push(ri << 12 | i); } } });
-  C.mail = MAIL.map(([x, y, z], i) => ({ id: i, p: [x, y, z] })); C.ready = true; plantForest(); return C;
+  C.mail = MAIL.map(([x, y, z], i) => ({ id: i, p: [x, y, z] })); C.ready = true; plantForest(); hangBoxes(); return C;
+}
+/* Почтовые ящики на воздушных шарах: висят по обе стороны дорог, в стороне от стен и крон */
+function hangBoxes() {
+  CITY.roads.forEach((r, ri) => { const rng = mulberry32(5200 + ri * 17); let side = rng() < 0.5 ? 1 : -1;
+    for (let s = 70 + rng() * 30; s < r.len - 66; s += 76 + rng() * 32) { const i = clamp(Math.round(s / GAP), 2, r.n - 3), o = i * 3, tx = r.p[o + 6] - r.p[o - 6], tz = r.p[o + 8] - r.p[o - 4], tl = Math.hypot(tx, tz) || 1, up = (rng() - 0.35) * 5, off = 10.5 + 3 * rng();
+      for (const sd of [side, -side]) { const x = r.p[o] - tz / tl * off * sd, z = r.p[o + 2] + tx / tl * off * sd, y = r.p[o + 1] + up, mid = [(x + r.p[o]) / 2, (y + r.p[o + 1]) / 2, (z + r.p[o + 2]) / 2]; if (solidAt(x, y, z) < 4.5 || solidAt(x, y + 4, z) < 3.5 || solidAt(...mid) < 3 || y < floorAt(x, z) + 6 || treeAt(x, y - 1, z).d < 2.4 || treeAt(x, y + 4, z).d < 2 || CITY.mail.some((m) => Math.hypot(m.p[0] - x, m.p[1] - y, m.p[2] - z) < 52)) continue; CITY.mail.push({ id: CITY.mail.length, p: [x, y, z], air: 1, hue: (rng() * 4) | 0, ph: rng() * 6.28 }); side = -sd; break; } } });
 }
 /* Расстояния по дорогам от стоянки до всех остальных */
 const distCache = {};
@@ -300,6 +315,8 @@ function distFrom(id) {
 }
 /* Плавный мостик от метлы (точка a, курс da) к дороге (точка b, направление db) */
 function bridge(a, da, b, db) { const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), m = Math.max(3, Math.ceil(L / GAP)), k = Math.min(L * 1.1, 90), H = []; for (let i = 0; i < m; i++) { const t = i / m, t2 = t * t, t3 = t2 * t, h0 = 2 * t3 - 3 * t2 + 1, h1 = t3 - 2 * t2 + t, h2 = -2 * t3 + 3 * t2, h3 = t3 - t2; H.push([0, 1, 2].map((q) => h0 * a[q] + h1 * da[q] * k + h2 * b[q] + h3 * db[q] * k)); } return H; }
+/* Насколько кривая круче, чем метла умеет поворачивать (радиус 34 м): лишние метры */
+function tight(H) { let sum = 0; for (let i = 1; i < H.length - 1; i++) { const a = [0, 1, 2].map((q) => H[i][q] - H[i - 1][q]), b = [0, 1, 2].map((q) => H[i + 1][q] - H[i][q]), la = Math.hypot(...a) || 1, lb = Math.hypot(...b) || 1, c = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / la / lb; sum += Math.max(0, Math.acos(clamp(c, -1, 1)) * 34 - lb); } return sum; }
 /* Тропа от метлы до стоянки: выбирает, где влиться в сеть дорог, и дальше идёт по ней */
 function route(pos, dir, dest) {
   const { D, via } = distFrom(dest), E = CITY.stops[dest].ring, direct = Math.hypot(E[0] - pos[0], E[1] - pos[1], E[2] - pos[2]), top = new Map();
@@ -307,7 +324,7 @@ function route(pos, dir, dest) {
     const o = i * 3, dx = r.p[o] - pos[0], dy = r.p[o + 1] - pos[1], dz = r.p[o + 2] - pos[2], d = Math.hypot(dx, dy, dz); if (d > 420 || d < 26) continue; const c0 = (dx * dir[0] + dy * dir[1] + dz * dir[2]) / d;
     for (const s of [1, -1]) { const end = s > 0 ? r.b : r.a, rest = (s > 0 ? r.n - 1 - i : i) * GAP, j = clamp(i + s * 3, 0, r.n - 1) * 3, tx = r.p[j] - r.p[o], ty = r.p[j + 1] - r.p[o + 1], tz = r.p[j + 2] - r.p[o + 2], tl = Math.hypot(tx, ty, tz) || 1, c1 = (tx * dx + ty * dy + tz * dz) / tl / d, cost = d * 1.25 + (1 - c0) * 62 + (1 - c1) * 46 + rest + D[end], key = r.id * 2 + (s > 0 ? 1 : 0), old = top.get(key); if (!old || cost < old.cost) top.set(key, { r, i, s, end, cost, b: [r.p[o], r.p[o + 1], r.p[o + 2]], tb: [tx / tl, ty / tl, tz / tl] }); }
   }
-  let best = null, bc = 1e9; for (const q of [...top.values()].sort((u, v) => u.cost - v.cost).slice(0, 12)) { if (q.cost > bc) break; let bad = 0; for (const h of bridge(pos, dir, q.b, q.tb).slice(4)) { const d = solidAt(h[0], h[1], h[2]); bad += d < 1 ? 70 : d < 4 ? 14 : 0; if (h[1] < landAt(h[0], h[2]) + 1) bad += 40; } if (q.cost + bad < bc) { bc = q.cost + bad; best = q; } }
+  let best = null, bc = 1e9; for (const q of [...top.values()].sort((u, v) => u.cost - v.cost).slice(0, 12)) { if (q.cost > bc) break; let bad = 0; for (const h of bridge(pos, dir, q.b, q.tb).slice(4)) { const d = solidAt(h[0], h[1], h[2]); bad += d < 1 ? 70 : d < 4 ? 14 : 0; if (h[1] < landAt(h[0], h[2]) + 1) bad += 40; } bad += tight(bridge(pos, dir, q.b, q.tb)) * 1.6; if (q.cost + bad < bc) { bc = q.cost + bad; best = q; } }
   let P = []; if (best && direct > 60) { const push = (r, i, s) => { for (; i >= 0 && i < r.n; i += s) P.push([r.p[i * 3], r.p[i * 3 + 1], r.p[i * 3 + 2]]); }; push(best.r, best.i, best.s); let u = best.end; const joints = []; while (u !== dest) { const r = CITY.roads[via[u]]; joints.push(P.length); if (r.a === u) { push(r, 1, 1); u = r.b; } else { push(r, r.n - 2, -1); u = r.a; } }
     for (const j of joints) { const a = Math.max(1, j - 11), b = Math.min(P.length - 2, j + 11); for (let k = 0; k < 16; k++) for (let i = a; i <= b; i++) for (let q = 0; q < 3; q++) P[i][q] += ((P[i - 1][q] + P[i + 1][q]) / 2 - P[i][q]) * 0.5; relax(P, 7, a, b, 0.2); soften(P, a, b); } }
   else P = [E.slice(), [E[0] + dir[0] * 4, E[1], E[2] + dir[2] * 4]].slice(0, 1);
@@ -328,12 +345,12 @@ const GUESTS = {
   drag: { name: 'Дракончик Уголёк', en: 'Ember the Dragon', k: 1.4, mood: 74, hit: 0.7, w: 1, par: 1.25 },     // чихает огнём: метлу бросает вперёд
 };
 const DAYS = [
-  { id: 1, look: 'r3', name: 'Первый день', time: 135, goal: [500, 1000, 1700], start: 'yard', yaw: 2.75, who: [['stud', 5], ['gran', 3]], mail: 0, script: [['stud', 'yard', 'inn'], ['gran', 'pier', 'square']], move: { tentacle: 0.5 } },
-  { id: 2, look: 'r1', name: 'Совы бастуют', time: 150, goal: [700, 1400, 2300], start: 'post', yaw: 0.2, who: [['stud', 3], ['gran', 3], ['prof', 4]], mail: 0.5, script: [['mail', 'post', 'square'], ['prof', 'square', 'inn']], move: { tentacle: 1 } },
-  { id: 3, look: 'r2', name: 'Туман и тролли', time: 160, goal: [850, 1700, 2700], start: 'mill', yaw: 1.7, who: [['stud', 2], ['gran', 2], ['prof', 2], ['troll', 5]], mail: 0.3, script: [['troll', 'mill', 'station']], move: { tentacle: 1, fall: 1 } },
-  { id: 4, look: 'r4', name: 'Ночная смена', time: 165, goal: [1000, 2000, 3200], start: 'square', yaw: 3.3, who: [['stud', 1], ['gran', 2], ['prof', 2], ['troll', 2], ['gob', 5]], mail: 0.3, script: [['gob', 'square', 'station']], move: { tentacle: 1, fall: 1, ghost: 1 } },
-  { id: 5, look: 'r5', name: 'Гроза', time: 170, goal: [1000, 2000, 3400], start: 'hut', yaw: 2.9, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 5]], mail: 0.3, script: [['mer', 'abbey', 'pier']], move: { tentacle: 1, fall: 1, spout: 1 } },
-  { id: 6, look: 'r6', name: 'Драконий рассвет', time: 180, goal: [1100, 2300, 3800], start: 'bridge', yaw: 0.1, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 2], ['drag', 5]], mail: 0.25, script: [['drag', 'nursery', 'station']], move: { tentacle: 1, fall: 1, jet: 1 } },
+  { id: 1, look: 'r3', name: 'Первый день', time: 135, goal: [600, 1400, 2200], start: 'yard', yaw: 2.75, who: [['stud', 5], ['gran', 3]], mail: 0, script: [['stud', 'yard', 'inn'], ['gran', 'pier', 'square']], move: { tentacle: 0.5 } },
+  { id: 2, look: 'r1', name: 'Совы бастуют', time: 150, goal: [700, 1500, 2500], start: 'post', yaw: 0.2, who: [['stud', 3], ['gran', 3], ['prof', 4]], mail: 0.5, script: [['mail', 'post', 'bridge'], ['prof']], move: { tentacle: 1 } },
+  { id: 3, look: 'r2', name: 'Туман и тролли', time: 160, goal: [1000, 2300, 3500], start: 'mill', yaw: 1.57, who: [['stud', 2], ['gran', 2], ['prof', 2], ['troll', 5]], mail: 0.3, script: [['troll', 'mill', 'yard']], move: { tentacle: 1, fall: 1 } },
+  { id: 4, look: 'r4', name: 'Ночная смена', time: 165, goal: [1000, 2500, 4100], start: 'bank', yaw: 3.14, who: [['stud', 1], ['gran', 2], ['prof', 2], ['troll', 2], ['gob', 5]], mail: 0.3, script: [['gob', 'bank', 'station']], move: { tentacle: 1, fall: 1, ghost: 1 } },
+  { id: 5, look: 'r5', name: 'Гроза', time: 170, goal: [1000, 2600, 4400], start: 'farm', yaw: 1.05, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 5]], mail: 0.3, script: [['mer', 'farm', 'pier']], move: { tentacle: 1, fall: 1, spout: 1 } },
+  { id: 6, look: 'r6', name: 'Драконий рассвет', time: 180, goal: [1100, 2800, 4900], start: 'nursery', yaw: 0, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 2], ['drag', 5]], mail: 0.25, script: [['drag', 'nursery', 'station']], move: { tentacle: 1, fall: 1, jet: 1 } },
 ];
 const FREE = { id: 0, look: 'r3', name: 'Вольный полёт', time: 1e9, goal: [0, 0, 0], start: 'yard', yaw: 2.75, who: Object.keys(GUESTS).map((k) => [k, 2]), mail: 0.3, script: [], move: { tentacle: 1, fall: 1, jet: 1 } };
 
@@ -342,21 +359,24 @@ function newShift(day, o) {
   buildCity(); o = o || {}; const T = day === 0 ? FREE : DAYS[clamp(day, 1, DAYS.length) - 1], rng = mulberry32((o.seed || 1) * 7919 + T.id * 131), up = (o.up || [0, 0, 0, 0, 0]).slice(), s = CITY.stops[o.start || T.start], back = dirOf(T.yaw, 0);
   const x = s.ring[0] - back[0] * (o.back || 130), z = s.ring[2] - back[2] * (o.back || 130); let y = s.ring[1] + 16; for (let k = 0; k < 30 && (wallAt(x, y, z) < 7 || y < floorAt(x, z) + 14); k++) y += 5;
   const G = { day: T, rng, up, look: o.look || T.look, t: 0, left: T.time, cash: 0, rides: [], over: false, ev: [], ev2: null, slow: 1, job: null, clients: [], trail: null, hat: null, seq: 0, gone: new Map(), combo: 0, comboT: 0, best: 0, seen: {}, coins: 0, hits: 0, stunts: 0, acc: 0, freeT: 0, idle: 0,
-    b: { x, y, z, yaw: T.yaw, p: -0.04, v: CFG.cruise, w: 0, ix: 0, iy: 0, fuel: 70, boost: false, safe: 0, near: 0, nearT: 0, skim: 0, scrape: 0, leaf: 0, dive: 0, dir: back, lost: 0, ti: 0 }, haz: CITY.props.filter((p) => MOVING[p.k] && (T.move[p.k] || 0) > ((p.seed * 17.3) % 1)) };
+    b: { x, y, z, yaw: T.yaw, p: -0.04, v: CFG.cruise, w: 0, ix: 0, iy: 0, fuel: 70, boost: false, safe: 0, near: 0, nearT: 0, skim: 0, scrape: 0, leaf: 0, wood: 0, dive: 0, dir: back, lost: 0, ti: 0 }, haz: CITY.props.filter((p) => MOVING[p.k] && (T.move[p.k] || 0) > ((p.seed * 17.3) % 1)) };
   G.script = (o.script || T.script).slice(); fillClients(G); aim(G); return G;
 }
 const emit = (G, t, o) => G.ev.push({ t, ...o });
-/* Кто ждёт такси: не дальше соседних стоянок, один — поближе */
+/* Кто ждёт такси. Пока везём клиента, новые собираются у места высадки: следующий всегда в нескольких секундах полёта */
 function fillClients(G) {
-  const want = G.day.id === 1 ? 2 : 3, b = G.b, busy = new Set(G.clients.map((c) => c.stop)); if (G.job) busy.add(G.job.to);
+  const want = G.day.id === 1 ? 2 : 3, b = G.b, job = G.job, T = G.trail; let at = [b.x, b.y, b.z], dir = b.dir;
+  if (job) { at = CITY.stops[job.to].ring; if (T && T.n > 14) { const e = (T.n - 1) * 3, o = (T.n - 13) * 3, v = [0, 1, 2].map((q) => T.p[e + q] - T.p[o + q]), l = Math.hypot(...v) || 1; dir = v.map((q) => q / l); } }
+  const far = (id) => { const p = CITY.stops[id].ring, dx = p[0] - at[0], dy = p[1] - at[1], dz = p[2] - at[2], d = Math.hypot(dx, dy, dz), c = (dx * dir[0] + dz * dir[2]) / (d || 1); return (job ? Math.min(distFrom(job.to).D[id], d * 2.2) : d * 1.15) * (1.3 - 0.3 * c) + (d < 70 ? 1500 : 0); };
+  // кто остался далеко позади, уезжает на другом такси
+  G.clients.sort((p, q) => far(p.stop) - far(q.stop)); if (job) G.clients = G.clients.filter((c) => far(c.stop) < 1000).slice(0, want - 1); else if (G.clients.length >= want && far(G.clients[0].stop) > CFG.nextR) G.clients.pop();
+  const busy = new Set(G.clients.map((c) => c.stop)); if (job) busy.add(job.to);
   while (G.clients.length < want) {
-    let who, from, to; const S = G.script.shift();
-    if (S) { [who, from, to] = S; if (busy.has(from)) continue; }
-    else {
-      const near = STOPS.filter((s) => !busy.has(s.id)).map((s) => { const p = CITY.stops[s.id].ring, dx = p[0] - b.x, dz = p[2] - b.z, d = Math.hypot(dx, p[1] - b.y, dz), c = (dx * b.dir[0] + dz * b.dir[2]) / (d || 1); return { s, d: d * (1.25 - 0.25 * c) + (d < 70 ? 900 : 0) }; }).sort((p, q) => p.d - q.d), k = Math.min(near.length - 1, G.clients.length === 0 ? (G.rng() * 2 | 0) : 1 + (G.rng() * 4 | 0)); from = near[k].s.id;
-      who = G.rng() < G.day.mail && !G.clients.some((c) => c.who === 'mail') ? 'mail' : pickW(G.rng, G.day.who); const { D } = distFrom(from), L = STOPS.filter((s) => D[s.id] > 380 && D[s.id] < (who === 'mail' ? 1500 : 1250)).map((s) => [s.id, who === 'mail' ? 0.2 + mailOn(from, s.id).length ** 2 : 1]); if (!L.length) continue; to = pickW(G.rng, L);
-    }
-    const len = distFrom(from).D[to], c = { id: ++G.seq, who, stop: from, to, len, pay: Math.round(who === 'mail' ? CFG.mailPay * Math.min(5, mailOn(from, to).length) : (CFG.fare0 + CFG.fareM * len) * GUESTS[who].k) }; G.clients.push(c); busy.add(from); emit(G, 'client', { id: c.id });
+    let who, from, to; const S = G.script.length && (G.script[0][1] || job) ? G.script.shift() : null;
+    const near = STOPS.filter((s) => !busy.has(s.id)).map((s) => ({ s, d: far(s.id) })).sort((p, q) => p.d - q.d), close = G.clients.some((c) => far(c.stop) < CFG.nextR), k = close ? 1 + (G.rng() * 4 | 0) : near[1].d < CFG.nextR && G.rng() < 0.35 ? 1 : 0;
+    if (S) [who, from, to] = S; if (from && busy.has(from)) continue; if (!from) from = near[Math.min(near.length - 1, S ? 0 : k)].s.id; if (!who) who = G.rng() < G.day.mail && !G.clients.some((c) => c.who === 'mail') && !(job && job.who === 'mail') ? 'mail' : pickW(G.rng, G.day.who);
+    if (!to) { const { D } = distFrom(from), L = STOPS.filter((s) => D[s.id] > 380 && D[s.id] < (who === 'mail' ? 1500 : 1250)).map((s) => [s.id, who === 'mail' ? 0.2 + mailOn(from, s.id).length ** 2 : 1]); if (!L.length) { busy.add(from); continue; } to = pickW(G.rng, L); }
+    const len = distFrom(from).D[to], c = { id: ++G.seq, who, stop: from, to, len, fix: !!(S && S[2]), pay: Math.round(who === 'mail' ? CFG.mailPay * Math.min(5, mailOn(from, to).length) : (CFG.fare0 + CFG.fareM * len) * GUESTS[who].k) }; G.clients.push(c); busy.add(from); emit(G, 'client', { id: c.id });
   }
 }
 const mailCache = {};
@@ -365,10 +385,16 @@ function mailOn(a, b) { // куда по пути заносить посылк�
   while (u !== b) { const r = CITY.roads[via[u]], f = r.a === u; for (const m of CITY.mail) { if (used.has(m.id)) continue; let bd = 1e9, bi = 0; for (let i = 0; i < r.n; i += 2) { const d = Math.hypot(r.p[i * 3] - m.p[0], r.p[i * 3 + 1] - m.p[1], r.p[i * 3 + 2] - m.p[2]); if (d < bd) { bd = d; bi = i; } } if (bd < CFG.mailR - 2) { used.add(m.id); out.push({ m, s: s + (f ? bi : r.n - 1 - bi) * GAP }); } } s += r.len; u = f ? r.b : r.a; }
   out.sort((p, q) => p.s - q.s); const L = []; for (const q of out) if (!L.length || q.s - L[L.length - 1].s > 34) L.push(q); return (mailCache[key] = L);
 }
+/* Почтовая тропа: у каждого ящика подходит к нему на пять метров */
+function weave(T, drops) {
+  const P = []; for (let i = 0; i < T.n; i++) P.push([T.p[i * 3], T.p[i * 3 + 1], T.p[i * 3 + 2]]);
+  for (const q of drops) { if (q.done || !q.m.air) continue; const m = q.m.p; let bi = 0, bd = 1e9; P.forEach((p, i) => { const d = Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2]); if (d < bd) { bd = d; bi = i; } }); if (bd > 28 || bi < 9) continue; const k = 1 - 4.8 / bd; if (k <= 0) continue; const v = [0, 1, 2].map((c) => (m[c] - P[bi][c]) * k); for (let w = -13; w <= 13; w++) { const p = P[bi + w]; if (!p || bi + w < 3 || bi + w > P.length - 4) continue; const e = 0.5 + 0.5 * Math.cos(w / 14 * Math.PI); for (let c = 0; c < 3; c++) p[c] += v[c] * e; } relax(P, 2, Math.max(3, bi - 14), Math.min(P.length - 4, bi + 14), 0.1); }
+  const R = even(P), p = new Float32Array(R.length * 3); R.forEach((q, i) => p.set(q, i * 3)); return { ...T, p, n: R.length, len: (R.length - 1) * GAP };
+}
 /* Куда ведёт тропа: пассажир — к его цели, иначе к ближайшему клиенту */
 function aim(G, id) {
   const b = G.b; let to = null, kind = 'gold'; if (G.job) to = G.job.to; else { let bd = 1e9; for (const c of G.clients) { const p = CITY.stops[c.stop].ring, dx = p[0] - b.x, dy = p[1] - b.y, dz = p[2] - b.z, d = Math.hypot(dx, dy, dz), k = d * (1.4 - 0.4 * (dx * b.dir[0] + dz * b.dir[2]) / (d || 1)); if (id === c.id || (id === undefined && k < bd)) { bd = k; to = c.stop; G.goal = c.id; } } kind = 'silver'; }
-  if (!to) { G.trail = null; return; } const T = route([b.x, b.y, b.z], b.dir, to), gap = kind === 'gold' ? CFG.coinGap : CFG.coinGap0; T.kind = kind; T.coins = []; T.i = 0; T.ci = 0;
+  if (!to) { G.trail = null; return; } let T = route([b.x, b.y, b.z], b.dir, to); if (G.job) { const j = G.job; if (!j.drops) j.drops = mailFor(j, T); if (j.who === 'mail') T = weave(T, j.drops); for (const q of j.drops) if (!q.done) q.ti = nearest(T, q.m.p).i; } const gap = kind === 'gold' ? CFG.coinGap : CFG.coinGap0; T.kind = kind; T.coins = []; T.i = 0; T.ci = 0;
   for (let s = kind === 'gold' ? 26 : 34, k = 0; s < T.len - 14; s += gap, k++) { const i = s / GAP | 0, f = s / GAP - i, o = i * 3, q = (c) => T.p[o + c] + (T.p[Math.min(T.n - 1, i + 1) * 3 + c] - T.p[o + c]) * f; T.coins.push({ x: q(0), y: q(1), z: q(2), s, got: 0, v: kind === 'gold' && k % 9 === 8 ? 5 : 1 }); }
   G.trail = T; b.ti = 0; b.lost = 0; emit(G, 'trail', { kind });
 }
@@ -395,10 +421,10 @@ function step(G, inp, dt) {
   // увод от стены по курсу: чаще проскочишь впритирку, чем врежешься
   let dw = 0, dp = 0, slow = 0; { const heavy = j && j.who === 'troll', L = b.v * CFG.dodgeT, f = (x, y, z) => Math.min(wallAt(x, y, z), heavy ? 9 : propsAt(x, y, z, G.gone)), R = [Math.cos(b.yaw), 0, Math.sin(b.yaw)];
     for (const k of [0.5, 1, 1.5]) { const F = dirOf(b.yaw + b.w * CFG.dodgeT * k * 0.5, b.p), x = b.x + F[0] * L * k, y = b.y + F[1] * L * k, z = b.z + F[2] * L * k, d = f(x, y, z); if (d < CFG.dodgeD) { const n = solidGrad(x, y, z, f), q = Math.min(1.3, (CFG.dodgeD - d) / CFG.dodgeD) * (k > 1 ? CFG.dodgeFar : 1); slow = Math.max(slow, Math.min(1, q)); let sd = n[0] * R[0] + n[2] * R[2], up = n[1]; if (Math.abs(sd) < 0.35 && Math.abs(up) < 0.45) { const a = f(x + R[0] * 7, y, z + R[2] * 7), c = f(x - R[0] * 7, y, z - R[2] * 7), u = f(x, y + 7, z); if (u > a && u > c) up = 1; else sd = a > c ? 1 : -1; } if (Math.abs(sd) * q > Math.abs(dw)) dw = sd * q; if (Math.abs(up) * q > Math.abs(dp)) dp = up * q; }
-      const t = treeAt(x, y, z); if (t.d < 0.8 && t.stem < 3.4) { const sd = t.x * R[0] + t.z * R[2], q = 0.75 * (0.8 - t.d) / 2; if (Math.abs(q) > Math.abs(dw)) dw = (sd >= 0 ? 1 : -1) * Math.min(1, q); } } }
+      const t = treeAt(x, y, z); if (t.d < 0.8 && t.stem < 3.4) { const sd = t.x * R[0] + t.z * R[2], q = 0.75 * (0.8 - t.d) / 2 * (1 - 0.6 * Math.abs(b.ix)); if (Math.abs(q) > Math.abs(dw)) dw = (sd >= 0 ? 1 : -1) * Math.min(1, q); } } }
   // поворот и тангаж
   const agile = CFG.turn * (1 + 0.075 * U[3]) * load; b.w += (clamp(b.ix * agile * (1 - Math.min(0.7, Math.abs(dw)) * (b.ix * dw < 0 ? 1 : 0)) + aw + dw * CFG.dodge, -agile * (1.15 + Math.abs(dw)), agile * (1.15 + Math.abs(dw))) - b.w) * Math.min(1, dt * CFG.turnLag); b.yaw = wrap(b.yaw + b.w * dt);
-  let want = b.iy > 0 ? b.iy * CFG.up : b.iy * CFG.down; want += clamp(ap, -0.7, 0.7) * aidW / CFG.aid * 0.92 * (1 - Math.min(1, Math.abs(b.iy) * 1.1)) + dp * 0.8; if (b.y > CFG.roof) want = Math.min(want, -0.12 * (b.y - CFG.roof) / 20);
+  let want = b.iy > 0 ? b.iy * CFG.up : b.iy * CFG.down; want += clamp(ap, -0.7, 0.7) * aidW / CFG.aid * 0.92 * (1 - Math.min(1, Math.abs(b.iy) * 1.1)) + dp * 0.8 + 0.55 * b.wood * (1 - Math.max(0, -b.iy)); if (b.y > CFG.roof) want = Math.min(want, -0.12 * (b.y - CFG.roof) / 20);
   for (const s of [0.35, 0.8]) { const L = b.v * s, cx = b.x + b.dir[0] * L, cz = b.z + b.dir[2] * L, c = b.y - floorAt(cx, cz) - CFG.guard, slope = -c / Math.max(L, 6); if (slope > Math.tan(want)) want = Math.max(want, Math.atan(slope)); } want = Math.min(want, 1.15); b.p += (want - b.p) * Math.min(1, dt * CFG.pitchLag);
   const far = Math.hypot(b.x, b.z); if (far > CFG.edge) { const da = wrap(Math.atan2(-b.x, b.z) - b.yaw); b.yaw = wrap(b.yaw + clamp(da, -1, 1) * dt * clamp((far - CFG.edge) / 60, 0, 2.2)); }
   // скорость
@@ -424,7 +450,7 @@ function touch(G, dt) {
   else if (d > CFG.nearD + 1.2 && b.nearT) { if (b.safe <= 0 && b.v > 26 && (b.nearCd || 0) < G.t) { stunt(G, 'near', b.near < 2 ? 7 : 5); b.nearCd = G.t + 0.7; } b.nearT = 0; }
   const fl = landAt(b.x, b.z), low = Math.max(fl, 0); if (b.y < low + 1.0) { b.y = low + 1.0; if (b.p < 0) b.p = 0.02; if (fl > 0.3) { b.scrape += dt; if (b.scrape > 0.15) { b.scrape = 0; emit(G, 'scrape', { ground: 1 }); } } }
   if (fl < -0.4 && b.y < 3.6) { b.skim += dt; if (b.skim > 0.55) { b.skim -= 0.55; G.skims = (G.skims || 0) + 1; if (G.skims % 3 === 1) stunt(G, 'skim', 2); emit(G, 'skim'); } } else b.skim = Math.max(0, b.skim - dt * 2);
-  const tr = treeAt(b.x, b.y, b.z); if (tr.d < 0.4) { b.leaf += dt; b.v = Math.max(24, b.v * (1 - 0.55 * dt)); if (b.leaf > 0.07) { b.leaf = 0; emit(G, 'leaves'); } if (tr.stem < 0.6 && !(b.bark > G.t)) { b.bark = G.t + 0.5; b.x += tr.x * 0.7; b.z += tr.z * 0.7; b.v *= 0.80; b.yaw = wrap(b.yaw + (b.dir[0] * tr.z * -1 - b.dir[2] * -tr.x > 0 ? 1 : -1) * 0.12); emit(G, 'branch'); if (G.job && G.job.who !== 'mail') G.job.mood = clamp(G.job.mood - 5 * GUESTS[G.job.who].hit, 0, 100); } }
+  const tr = treeAt(b.x, b.y, b.z); b.wood += ((tr.d < 0.6 ? 1 : 0) - b.wood) * Math.min(1, dt * 3); if (tr.d < 0.4) { b.leaf += dt; b.v = Math.max(24, b.v * (1 - 0.55 * dt)); if (b.leaf > 0.07) { b.leaf = 0; emit(G, 'leaves'); } if (tr.stem < 0.6 && !(b.bark > G.t)) { b.bark = G.t + 0.5; b.x += tr.x * 0.7; b.z += tr.z * 0.7; b.v *= 0.80; b.yaw = wrap(b.yaw + (b.dir[0] * tr.z * -1 - b.dir[2] * -tr.x > 0 ? 1 : -1) * 0.12); emit(G, 'branch'); if (G.job && G.job.who !== 'mail') G.job.mood = clamp(G.job.mood - 5 * GUESTS[G.job.who].hit, 0, 100); } }
   if (b.p < -0.5) b.dive += b.v * -Math.sin(b.p) * dt; else { if (b.dive > 46) stunt(G, 'dive', 8); b.dive = 0; }
 }
 function hazards(G) {
@@ -443,16 +469,27 @@ function world(G, dt) {
 /* Клиенты: посадка, поездка, высадка, посылки, причуды */
 function jobs(G, dt) {
   const b = G.b; let j = G.job;
-  if (!j) { G.freeT += dt; G.slow = Math.min(1, G.slow + dt * 2.4);
-    if (!(G.left <= 0)) for (const c of G.clients) { const r = CITY.stops[c.stop].ring; if ((b.x - r[0]) ** 2 + ((b.y - r[1]) * 0.8) ** 2 + (b.z - r[2]) ** 2 < CFG.ringR ** 2) { j = G.job = { who: c.who, from: c.stop, to: c.to, pay: c.pay, len: c.len, st: 'board', t: 0, time: 0, mood: c.who === 'mail' ? 80 : GUESTS[c.who].mood + 2 * G.up[4], tips: 0, coins: 0, stunts: 0, hits: 0, calm: 0, drops: null, water: 1, par: 0, sent: 0, close: 0 }; G.clients.splice(G.clients.indexOf(c), 1); aim(G); j.par = (G.trail.len / CFG.cruise) * (c.who === 'mail' ? 1.3 : GUESTS[c.who].par) + 1.5; j.drops = mailFor(G, j); emit(G, 'board', { who: c.who, from: c.stop, to: c.to }); break; } }
+  if (!j) { G.freeT += dt; if (G.freeT > CFG.dropT || !G.rides.length) G.slow = Math.min(1, G.slow + dt * 2.4);
+    if (!(G.left <= 0)) for (const c of G.clients) { const r = CITY.stops[c.stop].ring; if ((b.x - r[0]) ** 2 + ((b.y - r[1]) * 0.8) ** 2 + (b.z - r[2]) ** 2 < CFG.ringR ** 2) { j = G.job = { who: c.who, from: c.stop, to: c.to, pay: c.pay, len: c.len, st: 'board', t: 0, time: 0, mood: c.who === 'mail' ? 80 : GUESTS[c.who].mood + 2 * G.up[4], tips: 0, coins: 0, stunts: 0, hits: 0, calm: 0, drops: null, water: 1, par: 0, sent: 0, close: 0 }; G.clients.splice(G.clients.indexOf(c), 1); pickWay(G, j, c.fix && c.who !== 'mail'); j.par = (G.trail.len / CFG.cruise) * (c.who === 'mail' ? 1.3 : GUESTS[c.who].par) + 1.5; emit(G, 'board', { who: c.who, from: c.stop, to: c.to }); break; } }
     return; }
   j.t += dt; if (j.st === 'board') { G.slow = CFG.slow; if (j.t > CFG.boardT * CFG.slow) { j.st = 'ride'; j.t = 0; emit(G, 'seat', { who: j.who }); fillClients(G); } return; }
   G.slow = Math.min(1, G.slow + dt * 2.4); j.time += dt; const g = j.who === 'mail' ? null : GUESTS[j.who]; j.calm += dt;
   if (g) quirks(G, j, g, dt);
-  for (const q of j.drops) { if (q.done) continue; const m = q.m.p, dx = m[0] - b.x, dy = m[1] - b.y, dz = m[2] - b.z, d = Math.hypot(dx, dy, dz), ah = dx * b.dir[0] + dy * b.dir[1] + dz * b.dir[2]; q.min = Math.min(q.min, d); if (d < CFG.mailR && (ah < d * 0.72 || d < 7)) { q.done = G.t; const near = clamp(1 - (q.min - 5) / 12, 0, 1), v = Math.round((j.who === 'mail' ? CFG.mailPay * 0.55 : 4) * (1 + near)); G.cash += v; j.tips += v; j.sent++; if (near > 0.75) j.close++; G.combo++; G.comboT = CFG.combo; b.fuel = Math.min(100, b.fuel + 8); emit(G, 'mail', { p: m, v, near, n: j.sent, of: j.drops.length }); } else if (ah < -26 && d < 90) { q.done = -1; if (j.who === 'mail') { j.mood = Math.max(0, j.mood - 14); emit(G, 'missed', { p: m }); } } }
+  for (const q of j.drops) { if (q.done) continue; const m = q.m.p, dx = m[0] - b.x, dy = m[1] - b.y, dz = m[2] - b.z, d = Math.hypot(dx, dy, dz), ah = dx * b.dir[0] + dy * b.dir[1] + dz * b.dir[2]; q.min = Math.min(q.min, d); if (d < (q.m.air ? CFG.mailAir : CFG.mailR) && (ah < d * 0.72 || d < 7)) { q.done = G.t; const near = clamp(1 - (q.min - 5) / 12, 0, 1), v = Math.round((j.who === 'mail' ? CFG.mailPay * 0.55 : 4) * (1 + near)); G.cash += v; j.tips += v; j.sent++; if (near > 0.75) j.close++; G.combo++; G.comboT = CFG.combo; b.fuel = Math.min(100, b.fuel + 8); emit(G, 'mail', { p: m, v, near, n: j.sent, of: j.drops.length, id: q.m.id }); } else if (b.ti > q.ti + 9) { q.done = -1; if (j.who === 'mail') { j.mood = Math.max(0, j.mood - 14); emit(G, 'missed', { p: m }); } } }
   const r = CITY.stops[j.to].ring; if ((b.x - r[0]) ** 2 + ((b.y - r[1]) * 0.8) ** 2 + (b.z - r[2]) ** 2 < CFG.ringR ** 2) finish1(G, j);
 }
-function mailFor(G, j) { const L = mailOn(j.from, j.to), max = j.who === 'mail' ? 6 : 2; let P = L; if (L.length > max) { P = []; for (let i = 0; i < max; i++) P.push(L[Math.floor((i + 0.5) * L.length / max)]); } return P.map((q) => ({ m: q.m, done: 0, min: 1e9 })); }
+function nearest(T, m) { let i = 0, d = 1e9; for (let k = 0; k < T.n; k++) { const q = Math.hypot(T.p[k * 3] - m[0], T.p[k * 3 + 1] - m[1], T.p[k * 3 + 2] - m[2]); if (q < d) { d = q; i = k; } } return { i, d }; }
+function mailFor(j, T) { // что разнести по пути: почтовый рейс — до шести ящиков, обычный — пару труб, если они рядом
+  const mail = j.who === 'mail', L = []; for (const m of CITY.mail) { if (!mail && m.air) continue; const q = nearest(T, m.p); if (q.d < CFG.mailR - 2 && q.i > 10 && q.i < T.n - 8) L.push({ m, s: q.i }); } L.sort((a, b) => a.s - b.s); const A = []; for (const q of L) if (!A.length || (q.s - A[A.length - 1].s) * GAP > 34) A.push(q);
+  const max = mail ? 6 : 2, P = A.length > max ? Array.from({ length: max }, (_, i) => A[Math.floor((i + 0.5) * A.length / max)]) : A; return P.map((q) => ({ m: q.m, done: 0, min: 1e9, ti: q.s }));
+}
+/* Конец пути уточняется в миг посадки: тропа должна начинаться впереди, а не за спиной; почте вдобавок нужно ящиков пять по дороге */
+function pickWay(G, j, fix) {
+  const b = G.b, { D } = distFrom(j.from), mail = j.who === 'mail', lo = mail ? 600 : 380, hi = mail ? 1500 : 1250; let L = STOPS.filter((s) => s.id !== j.to && D[s.id] > lo && D[s.id] < hi && !G.clients.some((c) => c.stop === s.id)).map((s) => s.id);
+  if (mail) L = L.map((id) => [id, mailOn(j.from, id).length]).sort((p, q) => q[1] - p[1]).slice(0, 6).map((q) => q[0]); else { for (let i = L.length - 1; i > 0; i--) { const k = (G.rng() * (i + 1)) | 0, q = L[i]; L[i] = L[k]; L[k] = q; } L.length = Math.min(L.length, 8); }
+  let best = j.to, bv = -9, n = 0; for (const to of [j.to, ...(fix ? [] : L)]) { const T = route([b.x, b.y, b.z], b.dir, to), o = Math.min(T.n - 1, 24) * 3, dx = T.p[o] - b.x, dy = T.p[o + 1] - b.y, dz = T.p[o + 2] - b.z, ahead = (dx * b.dir[0] + dy * b.dir[1] + dz * b.dir[2]) / (Math.hypot(dx, dy, dz) || 1), box = mail ? mailFor(j, T).length : 0, v = Math.min(ahead, 0.75) * (mail ? 1.3 : 2.4) + box + (to === j.to ? 0.5 : 0); if (v > bv) { bv = v; best = to; n = box; } }
+  j.to = best; j.len = D[best]; j.pay = Math.round(mail ? CFG.mailPay * Math.min(5, n) : (CFG.fare0 + CFG.fareM * j.len) * GUESTS[j.who].k); aim(G);
+}
 function quirks(G, j, g, dt) {
   const b = G.b, m = (v) => { j.mood = clamp(j.mood + v, 0, 100); };
   if (j.time > j.par) m(-dt * (j.who === 'gob' ? 2.6 : 1.2));
@@ -464,8 +501,8 @@ function quirks(G, j, g, dt) {
 }
 const starsOf = (m) => (m >= 82 ? 5 : m >= 62 ? 4 : m >= 42 ? 3 : m >= 22 ? 2 : 1);
 function finish1(G, j) {
-  const mail = j.who === 'mail', all = j.drops.length ? j.sent / j.drops.length : 1; if (mail) j.mood = clamp(40 + 60 * all - j.hits * 4, 0, 100); const stars = starsOf(j.mood), fast = j.time < j.par * 0.86, tip = Math.round(j.pay * [0, 0.05, 0.15, 0.35, 0.7][stars - 1]), quick = fast ? Math.round(j.pay * 0.2) + 3 : 0, bonus = G.day.id ? [0, 2, 4, 6, 8][stars - 1] + (fast ? 2 : 0) : 0, sum = (mail ? 0 : j.pay) + tip + quick; G.cash += sum; G.left += bonus; G.hat = null;
-  const ride = { who: j.who, from: j.from, to: j.to, stars, pay: j.pay, tip, quick, sum, bonus, mood: j.mood, hits: j.hits, stunts: j.stunts, hat: j.hat || 0, time: j.time, par: j.par, coins: j.coins, tips: j.tips, sent: j.sent, of: j.drops.length, fast }; G.rides.push(ride); G.job = null; G.slow = CFG.slow * 1.3; G.freeT = 0; emit(G, 'drop', ride); fillClients(G); aim(G);
+  const mail = j.who === 'mail', all = j.drops.length ? j.sent / j.drops.length : 1; if (mail) j.mood = clamp(40 + 60 * all - j.hits * 4, 0, 100); const stars = starsOf(j.mood), fast = j.time < j.par * 0.86, tip = Math.round(j.pay * [0, 0.05, 0.15, 0.35, 0.7][stars - 1]), quick = fast ? Math.round(j.pay * 0.2) + 3 : 0, bonus = G.day.id ? [0, 1, 3, 4, 5][stars - 1] + (fast ? 2 : 0) : 0, sum = (mail ? 0 : j.pay) + tip + quick; G.cash += sum; G.left += bonus; G.hat = null;
+  const ride = { who: j.who, from: j.from, to: j.to, stars, pay: j.pay, tip, quick, sum, bonus, mood: j.mood, hits: j.hits, stunts: j.stunts, hat: j.hat || 0, time: j.time, par: j.par, coins: j.coins, tips: j.tips, sent: j.sent, of: j.drops.length, fast }; G.rides.push(ride); G.job = null; G.slow = CFG.slow; G.freeT = 0; emit(G, 'drop', ride); fillClients(G); aim(G);
 }
 /* Продвинуть игру на dt настоящих секунд; возвращает долю недосчитанного шага */
 function advance(G, inp, dt) { G.acc += Math.min(dt, 0.1) * G.slow; while (G.acc >= CFG.step && !G.over) { G.acc -= CFG.step; step(G, inp, CFG.step); } return G.acc; }
