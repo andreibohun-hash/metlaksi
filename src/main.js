@@ -84,11 +84,11 @@ async function go(name, arg) {
   const s = G.save; letGo(); G.paused = false;
   if (name === 'title') { dropStand(); if (!G.show || !G.attract) { dropShow(); G.attract = true; const g = newShift(0, { seed: 11, up: [2, 3, 1, 2, 3], look: 'r1', start: 'yard', script: [['gran', 'yard', 'astro']] }); for (let i = 0; i < 3600 && !(g.job && g.job.st === 'ride' && g.job.time > 1.2); i++) { advance(g, botInput(g, BOTS.pro, 1 / 60), 1 / 60); g.ev.length = 0; } G.show = new TaxiShow(g, { house: s.house, body: s.body, bare: true }); G.cine = 0; } SND.mode('menu'); }
   if (name === 'shop') { dropShow(); dropStand(); G.stand = new Stand(s.house, s.body, s.up); G.fresh = -1; SND.mode('menu'); }
-  if (name === 'intro') { dropShow(); dropStand(); G.flyT = 0; SND.mode('menu'); guestsOf(dayOf(G.next)).catch(() => {}); }
-  if (name === 'ride') { dropShow(); dropStand(); const g = newShift(G.next, { seed: 1 + G.next + G.tries * 7, up: s.up }); G.show = new TaxiShow(g, { house: s.house, body: s.body }); G.show.onPop = () => SND.play('hat'); G.endAt = 0; IN.moved = 0; UI.hold = 0; G.lesson = s.met ? 99 : 0; G.lessonT = 0; G.talk = {}; SND.mode('ride'); }
+  if (name === 'intro') { dropShow(); dropStand(); G.flyT = 0; SND.mode('menu'); guestsOf(dayOf(G.next)).catch(() => {}); if (G.next === 6) loadDragon().catch(() => {}); }
+  if (name === 'ride') { dropShow(); dropStand(); const g = newShift(G.next, { seed: 1 + G.next + G.tries * 7, up: s.up }); G.show = new TaxiShow(g, { house: s.house, body: s.body }); G.show.onPop = () => SND.play('hat'); G.show.onRoar = (d) => { if (d < 700) SND.play('roar', clamp(1.15 - d / 620, 0.12, 1)); }; G.endAt = 0; IN.moved = 0; UI.hold = 0; G.lesson = s.met ? 99 : 0; G.lessonT = 0; G.talk = {}; SND.mode('ride'); }
   if (name === 'results') { const g = G.resG, best = g.rides.slice().sort((a, b) => b.stars - a.stars).find((q) => q.who !== 'mail'); dropShow(); dropStand(); G.stand = new Stand(s.house, s.body, s.up); if (best) G.stand.take(best.who, best.stars); G.party = G.res.stars === 3 || !g.day.id ? 0.4 : 1e9; SND.mode('menu'); }
   if (name === 'final') { dropShow(); dropStand(); G.stand = new Stand(s.house, s.body, s.up); G.stand.take('gran', 5); G.party = 0.4; SND.mode('win'); }
-  POST.eyeSet = false; G.screen = name; show(name); G.black = Math.max(G.black, from === 'load' ? 1 : 0.85); if (name === 'ride' && G.next && G.next < 6) { const sky = LOOK[DAYS[G.next].look].sky; setTimeout(() => skyImage(sky).catch(() => {}), 5000); }
+  POST.eyeSet = false; G.screen = name; show(name); G.black = Math.max(G.black, from === 'load' ? 1 : 0.85); if (name === 'ride' && G.next === 6) loadDragon().catch(() => {}); if (name === 'ride' && G.next && G.next < 6) { const sky = LOOK[DAYS[G.next].look].sky; setTimeout(() => skyImage(sky).catch(() => {}), 5000); }
 }
 const openDay = (i) => G.save.unlockAll || (i ? i <= G.save.day : G.save.day > 6);
 Object.assign(UI.act, {

@@ -65,7 +65,7 @@ const LINES = {
   },
   mail: {
     board: [['Разносите сами. Ух!', 'Deliver it yourself. Hoo!'], ['Мы бастуем. Держи тюки', 'We are on strike. Take it']], idle: [], stunt: [], hit: [], boost: [], late: [], end: [],
-    good: [['Прямо в трубу!', 'Right down the chimney!'], ['Доставлено!', 'Delivered!'], ['Лови посылку!', 'Special delivery!']], miss: [['Мимо! Посылка потерялась', 'Missed! Parcel lost']],
+    good: [['Прямо в щель!', 'Right in the slot!'], ['Доставлено!', 'Delivered!'], ['Лови посылку!', 'Special delivery!']], miss: [['Мимо! Посылка потерялась', 'Missed! Parcel lost']],
   },
 };
 const REVIEWS = { // [звёзды от, текст]; берётся самый строгий подходящий порог
@@ -89,7 +89,7 @@ const whoName = (k) => (k === 'mail' ? T_(WHOS.mail) : tr(GUESTS[k].name, GUESTS
 
 const NEWS = { // что нового в смене: портрет, заголовок, как с этим летать
   1: [['stud', ['Студентка', 'Student'], ['Просто довезите. Монеты на тропе заряжают ускорение.', 'Just get her there. Coins on the trail charge your boost.']], ['gran', ['Бабушка Агафья', 'Granny Agatha'], ['Обожает лихачить: летайте впритирку и под арками.', 'Loves daring: fly close to walls and under arches.']]],
-  2: [['mail', ['Совы бастуют', 'Owls on strike'], ['Посылки разносите вы. Пролетите рядом с трубой, и посылка упадёт сама.', 'You deliver now. Fly close to a chimney and the parcel drops in.']], ['prof', ['Профессор Бородун', 'Professor Beardwell'], ['Если сдует шляпу, догоните её.', 'If his hat blows off, chase it.']]],
+  2: [['mail', ['Совы бастуют', 'Owls on strike'], ['Посылки разносите вы. Пролетите рядом с ящиком на шаре, и посылка прыгнет туда сама.', 'You deliver now. Fly past a balloon mailbox and the parcel hops in.']], ['prof', ['Профессор Бородун', 'Professor Beardwell'], ['Если сдует шляпу, догоните её.', 'If his hat blows off, chase it.']]],
   3: [['troll', ['Тролль Гоша', 'Gosha the Troll'], ['Тяжёлый и поворачивает неохотно. Зато с ним метла ломает преграды.', 'Heavy and slow to turn, but the broom smashes obstacles.']]],
   4: [['gob', ['Гоблин Скрипуч', 'Creak the Goblin'], ['Платит щедро, ждать не умеет. Держите ускорение.', 'Pays well, hates waiting. Keep boosting.']]],
   5: [['mer', ['Русалка Мила', 'Mila the Mermaid'], ['На резких поворотах кадка плещется. Пройдите низко над озером, и вода вернётся.', 'Sharp turns spill the tub. Skim the lake to refill it.']]],

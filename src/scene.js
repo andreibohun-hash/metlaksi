@@ -15,7 +15,7 @@ function renderFrame(v) {
     drawFlyers(fly, e, true); if (v.show) v.show.props(e, true); drawLand(e, true); drawKits(e, true); drawTrees(e, true); drawSky(true); refl = POST.refl.tex;
   }
   aimFrame(SC.vp, eye, v.time); f.set([0, -1e4, 0, L.swell], FO.clip); f.set([POST.w, POST.h, t * asp, t], FO.view); bindWorld(); pushFrame(); into(POST.main); state(true, true, '', 0); gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
-  drawFlyers(fly, eye); if (v.show) { v.show.props(eye, false); drawDragon(v.show.dragon, eye); } drawKits(eye); drawLand(eye); drawTrees(eye); drawGrass(eye, F, t, asp, v.show ? 1 : 1.6); drawWater(eye, refl); drawSky();
+  drawFlyers(fly, eye); if (v.show) { v.show.props(eye, false); drawDragon(v.show.dragon, eye); } else if (v.dragon) drawDragon(v.dragon, eye); drawKits(eye); drawLand(eye); drawTrees(eye); drawGrass(eye, F, t, asp, v.show ? 1 : 1.6); drawWater(eye, refl); drawSky();
   if (POST.main.out) resolve(POST.main); if (L.clouds) drawClouds(L.clouds);
   overlay(); bindTex(UNITS.tD, gl.TEXTURE_2D, POST.color.depth); if (v.show) v.show.glow(eye); flushRibbons(); drawPuffs(eye); if (v.show) v.show.glass(eye); drawAir(W.id, v.vel || [0, 0, 0], v.streak || 1);
   const s = W.sun, m = SC.vp, q = [0, 1, 2, 3].map((k) => m[k] * (eye[0] + s[0] * 1e4) + m[k + 4] * (eye[1] + s[1] * 1e4) + m[k + 8] * (eye[2] + s[2] * 1e4) + m[k + 12]), vis = q[3] > 0 ? clamp(V3.dot(s, F) * 2.2 - 0.4, 0, 1) : 0;
@@ -56,6 +56,7 @@ class TaxiShow {
     const tail = V3.add(V3.add(p, F, -2.35), up, -0.18), L = v.trail, h = L[0]; v.tail = tail; if (!h || Math.hypot(h[0] - tail[0], h[1] - tail[1], h[2] - tail[2]) > 0.9) { L.unshift([tail[0], tail[1], tail[2], b.boost ? 1 : bk * 0.3]); if (L.length > 30) L.length = 30; }
     if (b.boost && P_.rng() < ds * 90) puff(2, V3.add(tail, jit3(0.12)), V3.add(V3.add([0, 0, 0], F, b.v * 0.55), jit3(4)), { life: 0.35 + P_.rng() * 0.3, size: 0.022, rgb: [6, 3.2, 0.9], len: 0.03, drag: 1.5 });
     if (p[1] < 5.5 && landAt(p[0], p[2]) < -0.4) { v.wake += ds * b.v; while (v.wake > 1.1) { v.wake -= 1.1; const k = 1 - p[1] / 5.5, q = [p[0] - F[0] * 1.5, 0.1, p[2] - F[2] * 1.5]; for (const sd of [1, -1]) puff(7, V3.add(q, R, sd * 0.3), V3.add(V3.add([0, 2.2 + 3.4 * k * P_.rng(), 0], R, sd * (1.5 + 2 * P_.rng())), F, b.v * 0.25), { life: 0.55, size: 0.05 + 0.07 * k, rgb: [1, 1, 1], a: 0.85 * k, up: -9, len: 0.035 }); if (P_.rng() < 0.6) puff(0, q, [0, 0.8, 0], { life: 0.9, size: 0.4, grow: 1.6, rgb: [0.9, 0.95, 1], a: 0.22 * k }); } }
+    if (W.id === 'r6' && RID.m.dragon) { if (!this.wyrm) this.wyrm = new Wyrm(1.36); this.dragon = this.wyrm.fly(ds, (at) => { if (this.onRoar) this.onRoar(V3.len(V3.sub(at, p))); }); }
     movers(t, p); this.weather(ds); for (const z of this.zaps) z.t -= dt; this.zaps = this.zaps.filter((z) => z.t > 0); for (const q of this.parcels) q.t += ds; this.parcels = this.parcels.filter((q) => { if (q.t < q.T) return true; this.land(q); return false; });
   }
   /* Пассажиры: ждут на стоянках, прыгают на метлу, едут, спрыгивают */
@@ -136,6 +137,7 @@ class TaxiShow {
   glow(cam) {
     const g = this.g, t = this.t, b = g.b, v = this.v, V = PR.veil, M = FX.m, m4 = this.m4 || (this.m4 = M4.make()), j = g.job, T = g.trail; state(false, false, 'a', 0); use(V, { uBend: [0, 0, 1, 0], uK: [0, 0, 0, 0] });
     for (const p of CITY.props) { if (p.k !== 'lamp' && p.k !== 'rock' || g.gone.has(p.id) || Math.abs(p.x - cam[0]) > 330 || Math.abs(p.z - cam[2]) > 330) continue; if (p.k === 'lamp') glow([p.x, p.y, p.z], 2.9, [2.6, 1.15, 0.32], 0.34); else glow([p.x, p.y + Math.sin(t * 0.7 + p.seed * 20) * 0.35 - p.r * 1.12, p.z], 2.4, [0.35, 1.3, 2.4], 0.42); }
+    if (this.dragon && this.dragon.heat > 0.05) glow(this.dragon.mouth, 4 + 7 * this.dragon.heat, [4, 1.3, 0.25], this.dragon.heat * 0.7);
     for (const p of g.haz) { if (Math.hypot(p.x - cam[0], p.z - cam[2]) > 380) continue; const h = hazard(p, g.t); if (p.k === 'spout') { M4.frame(m4, [h.x, -0.5, h.z], [p.r, 0, 0], [0, 1, 0], [0, 0, p.r]); set(V, { uType: 3, uM: m4, uMagic: [1, 1, 1, 0.92], uBend: [5, 0, 90, 0] }); draw(M.spout); } else if (p.k === 'ghost') { const z = V3.norm(V3.sub([cam[0], h.y, cam[2]], [h.x, h.y, h.z])), x = V3.norm(V3.cross([0, 1, 0], z)); M4.frame(m4, [h.x, h.y + 0.5, h.z], x, [0, 1, 0], z, p.r * 1.2); set(V, { uType: 2, uM: m4, uMagic: [0.55, 1.5, 1.7, 0.85] }); draw(M.ghost); glow([h.x, h.y, h.z], 4, [0.25, 0.9, 1.1], 0.3); } else if (p.k === 'fall' && h.warn > 0 && !h.on) { const k = h.warn; ribbon(cam, [[p.x, p.y1, p.z, 0.2 + 0.5 * k, 0.15 + 0.5 * k], [p.x, p.y, p.z, 0.25 + 0.5 * k, 0.4 * k], [p.x, p.gy, p.z, 0.2, 0.1]], [2.6, 0.7, 0.3], 2, 0); } else if (p.k === 'jet' && (h.on || h.warn > 0)) glow([p.x, p.gy + (h.on ? 9 : 1), p.z], h.on ? 9 : 2 + 2 * h.warn, [4, 1.3, 0.25], h.on ? 0.5 : 0.4 * h.warn); }
     if (!this.opt.bare) {
       // золотая тропа
@@ -190,6 +192,21 @@ class TaxiShow {
   burst(at, dl) { const R = P_.rng, c = [[5, 1.2, 0.6], [5, 3.2, 0.8], [0.9, 2.2, 5], [3.4, 1.2, 5], [1, 4.4, 1.6]][(R() * 5) | 0]; for (let k = 0; k < 64; k++) puff(2, at, jit3(17 + R() * 6), { life: 1.2 + R() * 0.8, size: 0.17, rgb: c.map((q) => q * 0.8), len: 0.11, drag: 1.5, up: -5, delay: dl }); puff(1, at, [0, 0, 0], { life: 0.22, size: 7, rgb: c, a: 0.22, delay: dl }); }
 }
 
+/* ---------- Старший дракон: в последнюю смену кружит над долиной, машет, парит и дышит огнём ---------- */
+const WYRM = { v: 30, size: 2.05, way: [[-90, 150, -730], [140, 116, -690], [400, 98, -640], [570, 104, -545], [735, 172, -425], [690, 176, -60], [430, 166, 300], [60, 186, 430], [-310, 172, 260], [-650, 168, -60], [-570, 186, -420], [-320, 176, -650]] };
+class Wyrm {
+  constructor(u) { this.u = u || 0; this.t = 0; this.bank = 0; this.yaw = null; this.amp = 1; this.ph = 0; this.D = { M: M4.make(), c: [0, 0, 0], r: 24 * WYRM.size, flap: [0, 1, 0, 0], heat: 0, mouth: [0, 0, 0] }; }
+  at(u) { const W_ = WYRM.way, n = W_.length, i = Math.floor(u), f = u - i, g = (k) => W_[((i + k) % n + n) % n], [a, b, c, d] = [g(-1), g(0), g(1), g(2)]; return [0, 1, 2].map((q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * f + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * f * f + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * f * f * f)); }
+  /* p, f — если заданы, дракон летит не по маршруту, а здесь (заставка) */
+  fly(dt, roar, p, f) {
+    this.t += dt; if (!p) { const q = this.at(this.u), e = this.at(this.u + 0.01), l = Math.max(1, V3.len(V3.sub(e, q))) / 0.01; this.u += WYRM.v * dt / l; p = q; f = V3.norm(V3.sub(e, q)); }
+    const D = this.D, yaw = Math.atan2(f[0], f[2]), rate = this.yaw === null || dt <= 0 ? 0 : wrap(yaw - this.yaw) / dt; this.yaw = yaw; this.bank += (clamp(rate * 2.4, -0.6, 0.6) - this.bank) * Math.min(1, dt * 1.6); const soar = Math.sin(this.t * 0.62) > 0.55 ? 1 : 0; this.amp += ((soar ? 0.16 : 1) - this.amp) * Math.min(1, dt * 1.8); this.ph += dt * (soar ? 1.5 : 3.3);
+    const x0 = V3.norm(V3.cross([0, 1, 0], f)), y0 = V3.cross(f, x0), c = Math.cos(this.bank), q = Math.sin(this.bank), X = V3.add(V3.add([0, 0, 0], x0, c), y0, -q), Y = V3.add(V3.add([0, 0, 0], y0, c), x0, q), at = V3.add(p, Y, -Math.sin(this.ph) * 1.1 * this.amp); D.c = at; M4.frame(D.M, at, X, Y, f, WYRM.size); D.flap[0] = this.ph; D.flap[1] = this.amp; D.flap[2] = clamp(-this.bank * 0.5, -0.4, 0.4);
+    const k = this.t % 10.5, hot = k > 6.4 && k < 8.6 ? 1 : 0; if (hot && !this.hot && roar) roar(at); this.hot = hot; D.heat += ((k > 5.4 && k < 8.6 ? 1 : 0) - D.heat) * Math.min(1, dt * 3); D.flap[3] = D.heat; D.mouth = V3.add(V3.add(at, f, 16.6 * WYRM.size), Y, 0.3); D.f = f;
+    if (hot) for (let i = 0; i < Math.min(6, 1 + dt * 170); i++) puff(4, V3.add(D.mouth, f, P_.rng() * 2), V3.add(V3.add(jit3(5), f, WYRM.v + 34 + P_.rng() * 22), [0, 1, 0], -4), { life: 0.8 + P_.rng() * 0.5, size: 1.1, grow: 7.5, a: 0.85, spin: 3 }); return D;
+  }
+}
+
 /* ---------- Витрина: такси парит на месте, камера ходит вокруг (мастерская) ---------- */
 const STAND_AT = { p: [40, 26, 300], yaw: 2.9 };
 class Stand {
@@ -220,5 +237,6 @@ const FLYOVER = {
 };
 function flyover(day, t, dt) {
   const shots = FLYOVER[day] || FLYOVER[1], k = Math.floor(t / 4.4) % shots.length, u = (t % 4.4) / 4.4, [a, b, L] = shots[k], d = V3.norm(V3.sub(b, a)), side = V3.norm(V3.cross(d, [0, 1, 0])), eye = V3.add(V3.add(a, d, u * L * 0.5), side, (u - 0.5) * L * 0.5); eye[1] = Math.max(eye[1], floorAt(eye[0], eye[2]) + 3); movers(SC.time, eye);
-  return { eye, f: V3.norm(V3.sub(b, eye)), u: [0, 1, 0], tan: 0.72, time: SC.time, dt, fly: [], me: null, show: null, vig: 0.6, vel: V3.add([0, 0, 0], d, 12), fade: Math.min(1, u * 6, (1 - u) * 6) };
+  let dragon = null; if (day === 6 && RID.m.dragon) { const w = flyover.wyrm || (flyover.wyrm = new Wyrm(0)), f0 = V3.norm(V3.sub(b, eye)), r = V3.norm(V3.cross(f0, [0, 1, 0])), P = V3.add(V3.add(V3.add(eye, f0, 92), r, lerp(-52, 58, u)), [0, 1, 0], [13, 16, 12][k]); stepPuffs(dt); dragon = w.fly(dt, null, P, V3.norm(V3.add(V3.add([0, 0.05, 0], r, 1), f0, 0.35))); }
+  return { eye, f: V3.norm(V3.sub(b, eye)), u: [0, 1, 0], tan: 0.72, time: SC.time, dt, dragon, fly: [], me: null, show: null, vig: 0.6, vel: V3.add([0, 0, 0], d, 12), fade: Math.min(1, u * 6, (1 - u) * 6) };
 }

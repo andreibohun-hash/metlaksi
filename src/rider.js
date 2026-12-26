@@ -322,5 +322,5 @@ function selfShadow(f) {
   use(PR.gearD, { uM: f.M, uFly: f.fly }); draw(broomFor(f.up, false, f.taxi)); use(PR.capeD, { uAt: [...f.pos, RIDER_SCALE] }); draw(f.cape.m); if (G && G.puppet && !G.hidden && RID.m[G.who]) { const B = RID.m[G.who], [q, o] = lodCut(B, 1); use(PR.guestD); guestUniforms(PR.guestD, G, B, true); draw(B.m, q, o); } d.set(keep, 0);
 }
 function drawDragon(D, cam, mirror) { // D: { M, c, flap:[фаза, размах, изгиб, 0], heat }
-  if (!D || !ballSeen(D.c[0], D.c[1], D.c[2], 24)) return; const R = RID.m.dragon, [n, first] = lodCut(R, mirror || V3.len(V3.sub(D.c, cam)) > 160 ? 1 : 0); state(true, true, '', 0); bind2D('tA', R.c); bind2D('tB', R.n); use(PR.dragon, { uLo: R.lo, uSpan: R.span, uM: D.M, uFlap: D.flap, uHeat: D.heat }); draw(R.m, n, first);
+  if (!D || !ballSeen(D.c[0], D.c[1], D.c[2], D.r || 24)) return; const R = RID.m.dragon, [n, first] = lodCut(R, mirror || V3.len(V3.sub(D.c, cam)) > 260 ? 1 : 0); state(true, true, '', 0); bind2D('tA', R.c); bind2D('tB', R.n); use(PR.dragon, { uLo: R.lo, uSpan: R.span, uM: D.M, uFlap: D.flap, uHeat: D.heat }); draw(R.m, n, first);
 }
