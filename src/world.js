@@ -25,8 +25,8 @@ const HOUSE_TRIM = [[0.46, 0.50, 0.58], [0.78, 0.50, 0.16], [0.68, 0.60, 0.36], 
 const Q = { tier: 2, tex: 1024, treeNear: 105, treeFar: 3200, lod: 1, reflect: 0.5, shadow: 2048, msaa: 4 }; // качество, выбирает main.js
 
 const W = { ready: false, look: null, id: '' };
-const frame = { data: new Float32Array(196), buf: null };
-const FO = { vp: 0, ivp: 16, cam: 32, sun: 36, sunc: 40, sh: 44, foga: 80, fogb: 84, sky: 88, wn: 92, wf: 96, clip: 100, view: 104, shm: 108, shi: 140, selfm: 144, selfi: 160, blob: 164 };
+const frame = { data: new Float32Array(204), buf: null };
+const FO = { vp: 0, ivp: 16, cam: 32, sun: 36, sunc: 40, sh: 44, foga: 80, fogb: 84, sky: 88, wn: 92, wf: 96, clip: 100, view: 104, shm: 108, shi: 140, selfm: 144, selfi: 160, blob: 164, lamp: 196, lampd: 200 };
 function pushFrame() { gl.bindBuffer(gl.UNIFORM_BUFFER, frame.buf); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, frame.data); }
 
 /* ---------- Карта высот ---------- */

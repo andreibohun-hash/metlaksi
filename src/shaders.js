@@ -24,6 +24,8 @@ layout(std140) uniform Frame {
   mat4 uSelfM;  // тень самого игрока
   vec4 uSelfI;  // x — включена, y — шаг текселя
   vec4 uBlob[8];// гонщики: место и радиус пятна тени
+  vec4 uLamp;   // фонари метлы: место, w — сила (0 — днём и без метлы)
+  vec4 uLampD;  // куда они светят
 };
 const mat2 ROT = mat2(.8, .6, -.6, .8);
 float hash1(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -80,6 +82,11 @@ float blobVis(vec3 p) { // мягкие тени гонщиков вдоль л�
 }
 float edgeOn(vec3 n, vec3 v) { return clamp(1. - dot(n, v), 0., 1.); } // 0 в лоб, 1 вскользь
 float D_ggx(float nh, float a) { float a2 = a * a, d = nh * nh * (a2 - 1.) + 1.; return a2 / (PI * d * d + 1e-6); }
+vec3 lampOn(vec3 n, vec3 p) { // фонари метлы: тёплый круг под ней и луч вперёд — ночью видно, куда летишь
+  if (uLamp.w <= 0.) return vec3(0.);
+  vec3 d = uLamp.xyz - p; float q = dot(d, d), l = sqrt(q); d /= l; float w = max(dot(n, d) * .7 + .3, 0.) * smoothstep(1.6, 4.5, l), beam = smoothstep(.74, .97, dot(-d, uLampD.xyz));
+  return vec3(1., .60, .27) * uLamp.w * w * (1.15 * exp(-q / 330.) + 1.05 * beam * exp(-l / 62.));
+}
 /* Полный свет: f0 — отражение в лоб, vis — видимость солнца, ao — затенение неба */
 vec3 lit(vec3 alb, vec3 n, vec3 p, float rough, vec3 f0, float metal, float vis, float ao) {
   vec3 v = normalize(uCam.xyz - p); float nv = max(dot(n, v), .02), nl = dot(n, uSun.xyz);
@@ -88,7 +95,7 @@ vec3 lit(vec3 alb, vec3 n, vec3 p, float rough, vec3 f0, float metal, float vis,
   float k = a * .5, G = 1. / ((max(nl, 0.) * (1. - k) + k) * (nv * (1. - k) + k) * 4.);
   vec3 sun = uSunC.rgb * max(nl, 0.) * vis;
   float hor = clamp(1. + r.y * 1.6, 0., 1.), so = clamp(pow(nv + ao, exp2(-16. * rough - 1.)) - 1. + ao, 0., 1.);
-  return alb * (1. - metal) * (sun / PI + irr(n) * ao) + sun * D_ggx(nh, a) * G * F + env(r, rough) * Fa * so * hor;
+  return alb * (1. - metal) * (sun / PI + irr(n) * ao + lampOn(n, p)) + sun * D_ggx(nh, a) * G * F + env(r, rough) * Fa * so * hor;
 }
 vec3 octN(vec2 e) { vec3 n = vec3(e, 1. - abs(e.x) - abs(e.y)); if (n.z < 0.) n.xy = (1. - abs(n.yx)) * vec2(n.x >= 0. ? 1. : -1., n.y >= 0. ? 1. : -1.); return normalize(n); }
 void clipAll(vec3 p) { if (uClip.x * p.y < uClip.y) discard; }
@@ -221,7 +228,7 @@ const LEAF = `
 vec3 leafLight(vec3 alb, vec3 n, vec3 p, float vis, float ao) { // хвоя: мягкий свет, просвет против солнца
   vec3 v = normalize(uCam.xyz - p); float nl = dot(n, uSun.xyz), w = clamp((nl + .35) / 1.35, 0., 1.), back = pow(max(dot(-v, uSun.xyz), 0.), 5.) * .8 + max(-nl, 0.) * .22;
   float sp = pow(max(dot(n, normalize(v + uSun.xyz)), 0.), 22.) * .05;
-  return alb * (uSunC.rgb * vis * (w * w + back * vec3(.70, .72, .34)) / PI + irr(n) * ao) + uSunC.rgb * vis * sp;
+  return alb * (uSunC.rgb * vis * (w * w + back * vec3(.70, .72, .34)) / PI + irr(n) * ao + lampOn(n, p)) + uSunC.rgb * vis * sp;
 }`;
 const F_IMP = HEAD + FRAME + LIGHT + LEAF + `
 in vec3 vP; in vec2 vU; in vec3 vR, vUp, vF; in float vK, vD; out vec4 o; uniform sampler2D tB, tC; uniform float uCut;
@@ -250,6 +257,7 @@ const F_TREE = HEAD + FRAME + LIGHT + LEAF + KIT_SURF + `
 in vec3 vP, vN; in vec2 vU; in vec3 vC; in float vD; out vec4 o; uniform sampler2D tB, tC; uniform float uCut;
 void main() {
   float h = hash1(gl_FragCoord.xy); if (vD < 1. && 1. - h > vD) discard;
+  if (h > smoothstep(2.6, 6.2, distance(uCam.xyz, vP))) discard; // у самой камеры дерево тает: крона не закрывает метлу
   vec3 n = normalize(vN), v = normalize(uCam.xyz - vP); float vis = landVis(vP + vec3(0., 1., 0.));
   if (vC.x < .5) { // лапа
     vec4 d = texture(tC, vU); float a = clamp((d.g - .40) * 2.6 + .5, 0., 1.); if (uCut > .5) { if (a < .5) discard; a = 1.; } else if (a < .06) discard;
@@ -329,6 +337,7 @@ void main() {
   vec3 r = reflect(-v, n); r.y = abs(r.y) + .01; vec3 sky = env(normalize(r), .08 + .25 * (1. - near)), re = sky;
   if (uCalm.y > .5) { vec2 u = gl_FragCoord.xy / uView.xy; vec2 dd = vec2(n.x * .9 + n.z * .3, n.z) * mix(.20, .035, smoothstep(20., 900., d)); vec4 q = texture(tA, clamp(vec2(u.x + dd.x * .5, u.y + dd.y - sn.x * .02), vec2(.002), vec2(.998))); re = mix(sky, q.rgb, .93 * (1. - smoothstep(.15, .5, uClip.w) * .5)); }
   vec3 h = normalize(v + uSun.xyz); float al = mix(.0035, .02, 1. - near) + .012 * uClip.w; vec3 gl = uSunC.rgb * vis * D_ggx(max(dot(n, h), 0.), sqrt(al)) * .25 * (.02 + .98 * pow(edgeOn(v, h), 5.)) * smoothstep(0., .1, uSun.y + .05);
+  if (uLamp.w > 0.) { vec3 q = uLamp.xyz - vP; float l = length(q), k = max(dot(n, normalize(v + q / l)), 0.); gl += vec3(1., .56, .23) * uLamp.w * (pow(k, 420.) * 3.2 + pow(k, 40.) * .16) * exp(-l / 24.); } // дорожка от фонарей метлы
   vec3 c = mix(body, re, f) + min(gl, vec3(30.));
   // пена: кромка берега и гребни
   float fo = texture(tNoise, p * .09 + s * 1.5 + t * .012).b, fo2 = texture(tNoise, ROT * p * .21 - t * .01).b, wav = .5 + .5 * sin(dep * 5. - t * 1.3 + texture(tNoise, p * .03).r * 9.); float edge = smoothstep(1.1, .05, dep) * (.35 + .65 * wav);

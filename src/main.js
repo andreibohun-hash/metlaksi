@@ -202,7 +202,8 @@ window.METLAKSI = {
 };
 
 /* Всё, без чего титул обошёлся: второй водитель, остальные пассажиры, плотные текстуры. Повторный вызов докачивает то, что сорвалось */
-const late = async () => { for (const k of ['rider_f', 'rider_m']) await loadBody(k).catch(() => {}); for (const k of Object.keys(GUEST)) await loadGuest(k).catch(() => {}); await sharpen(); };
+const late = async () => { UI.pics = UI.pics || [...Object.keys(GUESTS), 'mail'].map((k) => { const i = new Image(); i.src = `assets/ui/p_${k}.webp`; i.decode().catch(() => {}); return i; }); // портреты наготове: в маркере не мелькнёт пустой кружок
+  for (const k of ['rider_f', 'rider_m']) await loadBody(k).catch(() => {}); for (const k of Object.keys(GUEST)) await loadGuest(k).catch(() => {}); await sharpen(); };
 
 /* ---------- Старт ---------- */
 (async () => {

@@ -7,6 +7,7 @@ function renderFrame(v) {
   const f = frame.data, L = W.look, F = v.f, Rt = V3.norm(V3.cross(F, v.u)), U = V3.cross(Rt, F), eye = v.eye, asp = SC.aspect, t = v.tan; M4.persp(SC.p, t, asp, 0.3, 16000); M4.view(SC.v, eye, Rt, U, F); M4.mul(SC.vp, SC.p, SC.v);
   STAT.calls = STAT.tris = 0; pickShadows(eye); f[FO.sunc + 3] = SC.flash; const fly = v.fly || [];
   for (let i = 0; i < 8; i++) { const q = fly[i]; if (q && !q.hidden) f.set([q.c[0], q.c[1], q.c[2], q.blob || 0.55], FO.blob + i * 4); else f.set([0, 0, 0, 0], FO.blob + i * 4); }
+  { const q = v.show && v.show.v, k = q ? clamp(L.night * 2 - 1, 0, 1) * (Q.lamp === undefined ? 1 : Q.lamp) : 0; if (k > 0) { f.set([q.p[0] + q.f[0] * 1.2, q.p[1] + q.f[1] * 1.2 + 0.2, q.p[2] + q.f[2] * 1.2, k], FO.lamp); const d = V3.norm([q.f[0], q.f[1] - 0.16, q.f[2]]); f.set([d[0], d[1], d[2], 0], FO.lampd); } else f[FO.lamp + 3] = 0; }
   if (v.me && Q.tier > 0) { f.set(SC.vp, 0); bindWorld(); bindTex(UNITS.tSelf, gl.TEXTURE_2D, null); selfShadow(v.me); } else f.set([0, 0, 0, 0], FO.selfi); if (RID.sh) bindTex(UNITS.tSelf, gl.TEXTURE_2D, RID.sh.depth);
   // отражение в воде — тот же мир, перевёрнутый
   let refl = null; aimFrame(SC.vp, eye, v.time);
