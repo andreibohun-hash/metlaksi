@@ -6,33 +6,49 @@ const CFG = {
   // полёт
   cruise: 37,          // крейсерская скорость, м/с
   boostK: 1.55,        // во сколько раз быстрее с ускорением
+  slowest: 23,         // сама медленнее не летит, м/с
   slope: 13,           // прибавка скорости в пике и потеря в подъёме, м/с
   accUp: 1.15,         // как быстро набирается скорость, 1/с
   accDn: 0.75,         // как быстро теряется лишняя скорость, 1/с
-  turn: 1.62,          // предельный поворот, рад/с
-  turnLag: 8.5,        // отзывчивость поворота, 1/с
-  up: 0.78,            // угол подъёма при полном отклонении, рад
-  down: 0.86,          // угол пике, рад
-  pitchLag: 5.2,       // отзывчивость тангажа, 1/с
+  // управление: палец сразу меняет, куда метла хочет лететь, она догоняет его за сотую долю секунды
+  aimK: 15,            // как быстро метла догоняет палец, 1/с
+  aimMax: 1.5,         // больше этого поворота про запас не копится, рад
+  turn: 3.0,           // предельный поворот, рад/с
+  up: 0.78,            // крутизна подъёма, рад
+  down: 0.86,          // крутизна пике, рад
+  level: 0.7,          // как нос выравнивается сам, пока палец лежит на экране, 1/с
+  levelOff: 2.4,       // то же, когда палец убран, 1/с
+  selfLag: 5.2,        // как плавно метла сама поднимает и опускает нос: тропа, склон, кроны, 1/с
   body: 0.95,          // радиус метлы с седоками, м
   guard: 2.3,          // ниже этой высоты метла выравнивается сама, м
   roof: 330,           // потолок над долиной, м
   edge: 1820,          // от центра долины; дальше метлу мягко разворачивает, м
   // помощь на тропе
-  aid: 0.80,           // сила притяжения к золотой тропе, пока палец на экране
+  aid: 0.85,           // с какой силой тропа ведёт метлу, когда рука отдыхает
   aidR: 30,            // на каком удалении от тропы помощь ещё чувствуется, м
+  rest0: 0.12,         // через сколько секунд покоя пальца помощь начинает входить
+  rest1: 0.55,         // и когда входит целиком
+  mine: 1.3,           // после маха прочь от тропы помощь молчит, с
   look: 0.50,          // на сколько секунд вперёд смотрит помощь
-  dodge: 4.6,          // как сильно метла сама уводит от стены по курсу, рад/с
+  goalR: 85,           // ближе этого до кольца цели метла притормаживает, если смотрит мимо, м
+  goalSlow: 0.46,      // какую долю скорости сбрасывает у кольца, если смотрит совсем мимо; на крутом изгибе тропы — две трети от этого
+  goalTurn: 2.3,       // и с какой скоростью сама доворачивает к нему, пока рука отдыхает, рад/с
+  back: 0.8,           // тропа осталась за спиной дольше этого — прокладываем новую с нынешнего курса, с
+  dodge: 3.6,          // как сильно метла сама уводит от стены по курсу, рад/с
   dodgeD: 4.2,         // с какого зазора начинает уводить, м
   dodgeT: 0.44,        // на сколько секунд вперёд ищет стену
   dodgeFar: 0.9,       // насколько верит дальнему взгляду (в полтора раза дальше)
-  brake: 0.4,          // какую долю скорости сбрасывает перед препятствием по курсу
+  brake: 0.28,         // какую долю скорости сбрасывает перед препятствием по курсу
   brakeLag: 2.4,       // как быстро притормаживает, 1/с
-  // ускорение
-  fuelBurn: 27,        // расход запаса ускорения, ед/с (запас 100)
-  fuelIdle: 3.5,       // сам восстанавливается, ед/с
-  fuelCoin: 1.7,       // за монету
-  fuelStunt: 13,       // за трюк
+  // турбо: заряды. Одно нажатие — один заряд, рывок длится сам, держать не надо
+  turbo: 3,            // сколько зарядов в запасе; третий и пятый уровень прутьев дают ещё по одному
+  turboT: 2.0,         // сколько длится рывок, с
+  turboKick: 9,        // толчок скорости в миг нажатия, м/с
+  turboTwin: 0.35,     // второе нажатие раньше этого — случайное, заряд не тратит, с
+  chIdle: 0.065,       // заряд копится сам, зарядов в секунду
+  chCoin: 0.032,       // за монету
+  chStunt: 0.24,       // за трюк
+  chMail: 0.15,        // за посылку
   // удары
   hitV: 11.5,          // удар поперёк стены сильнее этой скорости (на крейсерской; быстрее — порог выше) — столкновение, иначе скользим, м/с
   hitKeep: 0.52,       // сколько скорости остаётся после удара
@@ -58,6 +74,7 @@ const CFG = {
   mailPay: 13,         // за посылку
   mailR: 19,           // с какого расстояния посылка сама летит в трубу или окно, м
   mailAir: 13,         // то же для ящика на шаре, м
+  spill: 1.9,          // резче этого поворота русалку расплёскивает, рад/с
 };
 const COST = [260, 440, 680, 960, 1300]; // цена уровней 1–5 в мастерской
 
@@ -263,6 +280,13 @@ function soften(P, from, to) { // разгибает слишком крутые
   for (let k = 0; k < 22; k++) { let bad = 0; for (let i = from; i <= to; i++) { const a = P[i - 3], p = P[i], b = P[i + 3], ux = p[0] - a[0], uy = p[1] - a[1], uz = p[2] - a[2], vx = b[0] - p[0], vy = b[1] - p[1], vz = b[2] - p[2], c = (ux * vx + uy * vy + uz * vz) / (Math.hypot(ux, uy, uz) * Math.hypot(vx, vy, vz) || 1); if (c < 0.94) { bad++; for (let q = 0; q < 3; q++) { const m = (a[q] + b[q]) / 2 - p[q]; p[q] += m * 0.34; P[i - 1][q] += m * 0.20; P[i + 1][q] += m * 0.20; } } } if (!bad) break; if (k % 4 === 3) relax(P, 1, from, to, 0.05); }
   return P;
 }
+/* Делает из дороги линию, по которой приятно лететь: гасит короткие изломы, а отступ от препятствия растягивает на десятки метров */
+function flow(P, it, from, to) {
+  const n = P.length, a = Math.max(2, from || 3), b = Math.min(n - 3, to || n - 4), add = P.map(() => [0, 0, 0]); for (let k = 0; k < it; k++) { const push = k % 3 === 0;
+    for (let i = a; i <= b; i++) for (let q = 0; q < 3; q++) add[i][q] = ((4 * (P[i - 1][q] + P[i + 1][q]) - P[i - 2][q] - P[i + 2][q]) / 6 - P[i][q]) * 0.55 + ((P[i - 1][q] + P[i + 1][q]) / 2 - P[i][q]) * 0.06;
+    if (push) for (let i = a; i <= b; i++) { const p = P[i], d = solidAt(p[0], p[1], p[2]), miss = 5.2 - d, g = miss > 0 ? solidGrad(p[0], p[1], p[2], solidAt).slice() : null, fl = landAt(p[0], p[2]), low = (fl > 0.2 ? fl + 4.2 : 3) - p[1]; if (miss <= 0 && low <= 0) continue; for (let w = -6; w <= 6; w++) { const j = i + w; if (j < a || j > b) continue; const e = (0.5 + 0.5 * Math.cos(w / 7 * Math.PI)) * 0.42; if (g) for (let q = 0; q < 3; q++) add[j][q] += g[q] * miss * e; if (low > 0) add[j][1] += low * e; } }
+    for (let i = a; i <= b; i++) for (let q = 0; q < 3; q++) P[i][q] += clamp(add[i][q], -1.2, 1.2); } return P;
+}
 function roadNear(x, y, z, R, flat) { // ближайшая точка сети дорог
   let best = null, bd = R; const L = CITY.rgrid.get(pkey(x, z)) || []; for (const q of L) { const r = CITY.roads[q >> 12], i = (q & 4095) * 3, dx = r.p[i] - x, dy = r.p[i + 1] - y, dz = r.p[i + 2] - z, d = flat ? Math.hypot(dx, dz) : Math.hypot(dx, dy, dz); if (d < bd) { bd = d; best = { road: q >> 12, i: q & 4095, d, lat: Math.hypot(dx, dz), dy }; } } return best;
 }
@@ -296,7 +320,7 @@ function buildCity() {
       if (pair) { put(kind, i, twin + 2.4 * rng()); put(kind, i, -twin - 2.4 * rng()); } else { flip = -flip; put(kind, i, wide ? 0 : flip * (0.6 + 2.2 * rng())); solo = i; }
     }
   });
-  C.roads = base.map((P, ri) => { const Q_ = even(relax(soften(relax(P, 26, 3, P.length - 4)), 2, 3, P.length - 4, 0.1)), n = Q_.length, p = new Float32Array(n * 3); Q_.forEach((q, i) => p.set(q, i * 3)); const r = { id: ri, a: ROADS[ri][0], b: ROADS[ri][1], n, p, len: (n - 1) * GAP }; C.stops[r.a].roads.push(ri); C.stops[r.b].roads.push(ri); return r; });
+  C.roads = base.map((P, ri) => { const Q_ = even(flow(soften(relax(P, 26, 3, P.length - 4)), 150)), n = Q_.length, p = new Float32Array(n * 3); Q_.forEach((q, i) => p.set(q, i * 3)); const r = { id: ri, a: ROADS[ri][0], b: ROADS[ri][1], n, p, len: (n - 1) * GAP }; C.stops[r.a].roads.push(ri); C.stops[r.b].roads.push(ri); return r; });
   C.roads.forEach((r, ri) => { for (let i = 0; i < r.n; i++) { const x = r.p[i * 3], z = r.p[i * 3 + 2]; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = pkey(x + a * PCELL, z + b * PCELL); let L = C.rgrid.get(k); if (!L) C.rgrid.set(k, L = []); L.push(ri << 12 | i); } } });
   C.mail = MAIL.map(([x, y, z], i) => ({ id: i, p: [x, y, z] })); C.ready = true; plantForest(); hangBoxes(); return C;
 }
@@ -313,24 +337,55 @@ function distFrom(id) {
   for (;;) { let u = null; for (const s of STOPS) if (!done.has(s.id) && D[s.id] < 1e8 && (u === null || D[s.id] < D[u])) u = s.id; if (u === null) break; done.add(u); for (const ri of CITY.stops[u].roads) { const r = CITY.roads[ri], v = r.a === u ? r.b : r.a, d = D[u] + r.len; if (d < D[v]) { D[v] = d; via[v] = ri; } } }
   return (distCache[id] = { D, via });
 }
-/* Плавный мостик от метлы (точка a, курс da) к дороге (точка b, направление db) */
-function bridge(a, da, b, db) { const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), m = Math.max(3, Math.ceil(L / GAP)), k = Math.min(L * 1.1, 90), H = []; for (let i = 0; i < m; i++) { const t = i / m, t2 = t * t, t3 = t2 * t, h0 = 2 * t3 - 3 * t2 + 1, h1 = t3 - 2 * t2 + t, h2 = -2 * t3 + 3 * t2, h3 = t3 - t2; H.push([0, 1, 2].map((q) => h0 * a[q] + h1 * da[q] * k + h2 * b[q] + h3 * db[q] * k)); } return H; }
-/* Насколько кривая круче, чем метла умеет поворачивать (радиус 34 м): лишние метры */
-function tight(H) { let sum = 0; for (let i = 1; i < H.length - 1; i++) { const a = [0, 1, 2].map((q) => H[i][q] - H[i - 1][q]), b = [0, 1, 2].map((q) => H[i + 1][q] - H[i][q]), la = Math.hypot(...a) || 1, lb = Math.hypot(...b) || 1, c = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / la / lb; sum += Math.max(0, Math.acos(clamp(c, -1, 1)) * 34 - lb); } return sum; }
-/* Тропа от метлы до стоянки: выбирает, где влиться в сеть дорог, и дальше идёт по ней */
-function route(pos, dir, dest) {
-  const { D, via } = distFrom(dest), E = CITY.stops[dest].ring, direct = Math.hypot(E[0] - pos[0], E[1] - pos[1], E[2] - pos[2]), top = new Map();
-  for (const r of CITY.roads) for (let i = 0; i < r.n; i += 3) {
-    const o = i * 3, dx = r.p[o] - pos[0], dy = r.p[o + 1] - pos[1], dz = r.p[o + 2] - pos[2], d = Math.hypot(dx, dy, dz); if (d > 420 || d < 26) continue; const c0 = (dx * dir[0] + dy * dir[1] + dz * dir[2]) / d;
-    for (const s of [1, -1]) { const end = s > 0 ? r.b : r.a, rest = (s > 0 ? r.n - 1 - i : i) * GAP, j = clamp(i + s * 3, 0, r.n - 1) * 3, tx = r.p[j] - r.p[o], ty = r.p[j + 1] - r.p[o + 1], tz = r.p[j + 2] - r.p[o + 2], tl = Math.hypot(tx, ty, tz) || 1, c1 = (tx * dx + ty * dy + tz * dz) / tl / d, cost = d * 1.25 + (1 - c0) * 62 + (1 - c1) * 46 + rest + D[end], key = r.id * 2 + (s > 0 ? 1 : 0), old = top.get(key); if (!old || cost < old.cost) top.set(key, { r, i, s, end, cost, b: [r.p[o], r.p[o + 1], r.p[o + 2]], tb: [tx / tl, ty / tl, tz / tl] }); }
-  }
-  let best = null, bc = 1e9; for (const q of [...top.values()].sort((u, v) => u.cost - v.cost).slice(0, 12)) { if (q.cost > bc) break; let bad = 0; for (const h of bridge(pos, dir, q.b, q.tb).slice(4)) { const d = solidAt(h[0], h[1], h[2]); bad += d < 1 ? 70 : d < 4 ? 14 : 0; if (h[1] < landAt(h[0], h[2]) + 1) bad += 40; } bad += tight(bridge(pos, dir, q.b, q.tb)) * 1.6; if (q.cost + bad < bc) { bc = q.cost + bad; best = q; } }
-  let P = []; if (best && direct > 60) { const push = (r, i, s) => { for (; i >= 0 && i < r.n; i += s) P.push([r.p[i * 3], r.p[i * 3 + 1], r.p[i * 3 + 2]]); }; push(best.r, best.i, best.s); let u = best.end; const joints = []; while (u !== dest) { const r = CITY.roads[via[u]]; joints.push(P.length); if (r.a === u) { push(r, 1, 1); u = r.b; } else { push(r, r.n - 2, -1); u = r.a; } }
-    for (const j of joints) { const a = Math.max(1, j - 11), b = Math.min(P.length - 2, j + 11); for (let k = 0; k < 16; k++) for (let i = a; i <= b; i++) for (let q = 0; q < 3; q++) P[i][q] += ((P[i - 1][q] + P[i + 1][q]) / 2 - P[i][q]) * 0.5; relax(P, 7, a, b, 0.2); soften(P, a, b); } }
-  else P = [E.slice(), [E[0] + dir[0] * 4, E[1], E[2] + dir[2] * 4]].slice(0, 1);
-  // плавный выход с текущего курса
-  const b = P[0], c = P[Math.min(4, P.length - 1)], tb = P.length > 1 ? [c[0] - b[0], c[1] - b[1], c[2] - b[2]] : [b[0] - pos[0], b[1] - pos[1], b[2] - pos[2]], tl = Math.hypot(...tb) || 1, H = bridge(pos, dir, b, tb.map((q) => q / tl)), m = H.length;
-  const Q_ = H.concat(P); relax(Q_, 9, 3, m + 3, 0.2); for (let k = 0; k < 6; k++) { let up = 0; for (let i = 4; i < m; i++) { const q = Q_[i], c = crownTop(q[0], q[2]) + 1.6; if (q[1] < c) { up = 1; for (let w = -5; w <= 5; w++) { const e = Q_[i + w]; if (e && i + w > 2 && i + w < m + 3) e[1] += (c - q[1]) * (0.5 + 0.5 * Math.cos(w / 5 * 3.1416)); } } } if (!up) break; } soften(Q_, 3, m + 6); const R = even(Q_), n = R.length, p = new Float32Array(n * 3); R.forEach((q, i) => p.set(q, i * 3)); return { p, n, len: (n - 1) * GAP, dest };
+/* Мостики: путь из дуг радиуса не меньше BEND и прямых — такой, какой метла умеет пролететь. В плане это путь Дубинса, высота плавная, над стенами и кронами он поднимается */
+const BEND = 28, TAU = Math.PI * 2, mod = (a) => ((a % TAU) + TAU) % TAU;
+const WORDS = [[1, 0, 1], [-1, 0, -1], [1, 0, -1], [-1, 0, 1], [-1, 1, -1], [1, -1, 1]]; // 1 — влево, −1 — вправо, 0 — прямо
+function dubins(x, z, yaw, X, Z, YAW, R) { // длины отрезков каждого из шести видов пути, в радиусах; null — невозможен
+  const dx = (X - x) / R, dy = (z - Z) / R, d = Math.hypot(dx, dy), th = Math.atan2(dy, dx), a = mod(Math.PI / 2 - yaw - th), b = mod(Math.PI / 2 - YAW - th), sa = Math.sin(a), sb = Math.sin(b), ca = Math.cos(a), cb = Math.cos(b), c = Math.cos(a - b), out = [null, null, null, null, null, null]; let q, t, k;
+  q = 2 + d * d - 2 * c + 2 * d * (sa - sb); if (q >= 0) { k = Math.atan2(cb - ca, d + sa - sb); out[0] = [mod(k - a), Math.sqrt(q), mod(b - k)]; }
+  q = 2 + d * d - 2 * c + 2 * d * (sb - sa); if (q >= 0) { k = Math.atan2(ca - cb, d - sa + sb); out[1] = [mod(a - k), Math.sqrt(q), mod(k - b)]; }
+  q = -2 + d * d + 2 * c + 2 * d * (sa + sb); if (q >= 0) { t = Math.sqrt(q); k = Math.atan2(-ca - cb, d + sa + sb) - Math.atan2(-2, t); out[2] = [mod(k - a), t, mod(k - b)]; }
+  q = -2 + d * d + 2 * c - 2 * d * (sa + sb); if (q >= 0) { t = Math.sqrt(q); k = Math.atan2(ca + cb, d - sa - sb) - Math.atan2(2, t); out[3] = [mod(a - k), t, mod(b - k)]; }
+  q = (6 - d * d + 2 * c + 2 * d * (sa - sb)) / 8; if (Math.abs(q) <= 1) { k = mod(TAU - Math.acos(q)); t = mod(a - Math.atan2(ca - cb, d - sa + sb) + k / 2); out[4] = [t, k, mod(a - b - t + k)]; }
+  q = (6 - d * d + 2 * c + 2 * d * (sb - sa)) / 8; if (Math.abs(q) <= 1) { k = mod(TAU - Math.acos(q)); t = mod(-a - Math.atan2(ca - cb, d + sa - sb) + k / 2); out[5] = [t, k, mod(b - a - t + k)]; }
+  return out;
+}
+const wordLen = (L) => L[0] + L[1] + L[2], wordTurn = (L, w) => (w[0] ? L[0] : 0) + (w[1] ? L[1] : 0) + (w[2] ? L[2] : 0);
+/* Точки мостика от a (курс da) до b (курс db) и его цена: столкновения, крутизна, нехватка места на подъём */
+function bridge(a, da, b, db, w, L) {
+  const len = wordLen(L) * BEND, n = Math.max(2, Math.ceil(len / GAP)), H = [], flat = (d) => clamp(d[1] / Math.max(0.3, Math.hypot(d[0], d[2])), -0.6, 0.6) * len, m0 = flat(da), m1 = flat(db); let x = a[0], z = a[2], yaw = Math.atan2(da[0], -da[2]), bad = 0;
+  const W_ = WORDS[w]; let seg = 0, left = L[0] * BEND; const go = (s) => { while (s > 1e-6) { while (left < 1e-6 && seg < 2) left = L[++seg] * BEND; const q = Math.min(s, Math.max(left, seg === 2 ? s : 0), 2), k = -W_[seg] / BEND; x += Math.sin(yaw + k * q / 2) * q; z -= Math.cos(yaw + k * q / 2) * q; yaw += k * q; left -= q; s -= q; } };
+  for (let i = 0; i < n; i++) { const t = i / n, t2 = t * t, t3 = t2 * t; H.push([x, (2 * t3 - 3 * t2 + 1) * a[1] + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * b[1] + (t3 - t2) * m1, z]); go(len / n); }
+  const need = new Float32Array(n + 1), up = new Float32Array(n + 1), g = GAP * 0.34; for (let i = 1; i < n; i++) { const q = H[i], fl = landAt(q[0], q[2]); let y = Math.max(q[1], fl > 0.2 ? fl + 4.2 : 3, crownTop(q[0], q[2]) + 1.6), k = 0; while (k < 16 && solidAt(q[0], y, q[2]) < 4.6) { y += 3; k++; } if (k > 15) { bad += 60; y = q[1]; } need[i] = y - q[1]; }
+  for (let i = 0; i <= n; i++) for (let k = -2; k <= 2; k++) up[i] = Math.max(up[i], need[clamp(i + k, 0, n)]); for (let i = 1; i <= n; i++) up[i] = Math.max(up[i], up[i - 1] - g); for (let i = n - 1; i >= 0; i--) up[i] = Math.max(up[i], up[i + 1] - g); bad += (up[0] + up[n]) * 5;
+  for (let i = 0; i <= n; i++) { const e = Math.min(i, n - i) * GAP; up[i] = Math.min(up[i], e * 0.62 * step01(0, 26, e)); } for (let k = 0; k < 7; k++) for (let i = 1, was = up[0]; i < n; i++) { const c = up[i]; up[i] = (was + 2 * c + up[i + 1]) / 4; was = c; }
+  for (let i = 1; i < n; i++) { const q = H[i]; q[1] += up[i]; const d = solidAt(q[0], q[1], q[2]); bad += d < 1.6 ? 70 : d < 3.4 ? 14 : 0; bad += Math.max(0, Math.abs(q[1] - H[i - 1][1]) / GAP - 0.62) * 60; } bad += Math.max(0, Math.abs(b[1] - H[n - 1][1]) / GAP - 0.62) * 60; return { H, bad };
+}
+/* Стык двух дорог на стоянке: угол срезается мостиком */
+const joinCache = {};
+function join(A, sa, B, sb) {
+  const key = A.id * 2 + (sa > 0 ? 1 : 0) + '_' + (B.id * 2 + (sb > 0 ? 1 : 0)); if (joinCache[key]) return joinCache[key]; const at = (r, s, k) => { const i = s > 0 ? k : r.n - 1 - k, o = i * 3, j = clamp(i + s * 2, 0, r.n - 1) * 3, u = clamp(i - s * 2, 0, r.n - 1) * 3, d = [0, 1, 2].map((q) => r.p[j + q] - r.p[u + q]), l = Math.hypot(...d) || 1; return { p: [r.p[o], r.p[o + 1], r.p[o + 2]], d: d.map((q) => q / l) }; };
+  const L = []; for (const ca of [6, 10, 15, 22, 30]) for (const cb of [6, 10, 15, 22, 30]) { if (ca > A.n * 0.45 || cb > B.n * 0.45 || Math.abs(ca - cb) > 12) continue; const a = at(A, sa, A.n - 1 - ca), b = at(B, sb, cb); dubins(a.p[0], a.p[2], Math.atan2(a.d[0], -a.d[2]), b.p[0], b.p[2], Math.atan2(b.d[0], -b.d[2]), BEND).forEach((q, w) => { if (q) L.push({ ca, cb, a, b, w, q, cost: wordLen(q) * BEND - (ca + cb) * GAP + wordTurn(q, WORDS[w]) * 9 }); }); }
+  L.sort((p, q) => p.cost - q.cost); let best = null, bc = 1e9; for (const q of L.slice(0, 40)) { if (q.cost > bc) break; const h = bridge(q.a.p, q.a.d, q.b.p, q.b.d, q.w, q.q); if (q.cost + h.bad < bc) { bc = q.cost + h.bad; best = { ca: q.ca, cb: q.cb, H: h.H }; } } return (joinCache[key] = best || { ca: 0, cb: 0, H: [] });
+}
+/* Где и как метла может влиться в сеть дорог: лучшие въезды для каждой дороги, стороны и первого поворота. От цели не зависит — считается один раз на место */
+const WAYIN = { key: '', L: null };
+function waysIn(pos, dir) {
+  const key = pos.concat(dir).map((q) => q.toFixed(3)).join(); if (WAYIN.key === key) return WAYIN.L; const yaw = Math.atan2(dir[0], -dir[2]), top = new Map();
+  for (const r of CITY.roads) for (let i = 2; i < r.n - 2; i += 3) { const o = i * 3, dx = r.p[o] - pos[0], dz = r.p[o + 2] - pos[2], d = Math.hypot(dx, dz); if (d > 400 || d < 16) continue; const rise = Math.max(0, Math.abs(r.p[o + 1] - pos[1]) / d - 0.5) * 160;
+    for (const s of [1, -1]) { const j = (i + s * 2) * 3, u = (i - s * 2) * 3, tx = r.p[j] - r.p[u], ty = r.p[j + 1] - r.p[u + 1], tz = r.p[j + 2] - r.p[u + 2], tl = Math.hypot(tx, ty, tz) || 1, rest = (s > 0 ? r.n - 1 - i : i) * GAP, band = d < 80 ? 0 : d < 160 ? 1 : d < 260 ? 2 : 3;
+      dubins(pos[0], pos[2], yaw, r.p[o], r.p[o + 2], Math.atan2(tx, -tz), BEND).forEach((L, w) => { if (!L) return; const len = wordLen(L) * BEND, cost = len * 1.1 + wordTurn(L, WORDS[w]) * 12 + rise + rest, tail = rest < 31 * GAP ? 1 : 0, k = (((r.id * 2 + (s > 0 ? 1 : 0)) * 4 + band) * 2 + tail) * 2 + (WORDS[w][0] > 0 ? 1 : 0), old = top.get(k); if (!old || cost < old.cost) top.set(k, { r, i, s, w, L, cost, end: s > 0 ? r.b : r.a, b: [r.p[o], r.p[o + 1], r.p[o + 2]], tb: [tx / tl, ty / tl, tz / tl], h: null }); }); } }
+  WAYIN.key = key; return (WAYIN.L = [...top.values()]);
+}
+/* Тропа от метлы до стоянки: выбирает, где влиться в сеть дорог, и дальше идёт по ней; к близкой цели — напрямую */
+function route(pos, dir, dest, rough) {
+  const { D, via } = distFrom(dest), E = CITY.stops[dest].ring, direct = Math.hypot(E[0] - pos[0], E[1] - pos[1], E[2] - pos[2]), yaw = Math.atan2(dir[0], -dir[2]), L = [], next = (r, u) => { if (u === dest) return null; const nr = CITY.roads[via[u]], ns = nr.a === u ? 1 : -1; return { nr, ns, end: nr.a === u ? nr.b : nr.a }; };
+  for (const q of waysIn(pos, dir)) { if (q.end !== dest) { const t = next(q.r, q.end), left = q.s > 0 ? q.r.n - 1 - q.i : q.i; if (left < 31 && left < join(q.r, q.s, t.nr, t.ns).ca + 1) continue; } L.push({ q, cost: q.cost + D[q.end] }); }
+  if (direct < 300 || !L.length) { const to = /* вдали от всех дорог — тоже напрямую */ Math.atan2(E[0] - pos[0], -(E[2] - pos[2])); for (let k = 0; k < 8; k++) { const a = to + k * Math.PI / 4, tb = [Math.sin(a), 0, -Math.cos(a)]; dubins(pos[0], pos[2], yaw, E[0], E[2], a, BEND).forEach((W_, w) => { if (W_) L.push({ q: { w, L: W_, b: E, tb, h: null, near: 1 }, cost: wordLen(W_) * BEND * 1.1 + wordTurn(W_, WORDS[w]) * 12 + Math.max(0, Math.abs(E[1] - pos[1]) / Math.max(20, wordLen(W_) * BEND) - 0.5) * 160 }); }); } }
+  L.sort((p, q) => p.cost - q.cost); let best = null, bc = 1e9, n = 0; for (const { q, cost } of L) { if (cost >= bc || n > 60) break; if (!q.h) { q.h = bridge(pos, dir, q.b, q.tb, q.w, q.L); n++; } if (cost + q.h.bad < bc) { bc = cost + q.h.bad; best = q; } }
+  const P = best.h.H.map((q) => q.slice()), m = P.length; if (best.near) P.push(E.slice()); else {
+    let r = best.r, s = best.s, i = best.i, u = best.end; for (;;) { const t = next(r, u), J = t && join(r, s, t.nr, t.ns), cut = J ? J.ca : 0, last = s > 0 ? r.n - 1 - cut : cut; for (; s > 0 ? i <= last : i >= last; i += s) P.push([r.p[i * 3], r.p[i * 3 + 1], r.p[i * 3 + 2]]); if (!t) break; for (const h of J.H.slice(1)) P.push(h.slice()); r = t.nr; s = t.ns; u = t.end; i = s > 0 ? J.cb : r.n - 1 - J.cb; } }
+  if (!rough) flow(P, 30, 3, m + 8); const R = even(P), k = R.length, p = new Float32Array(k * 3); R.forEach((q, i) => p.set(q, i * 3)); return { p, n: k, len: (k - 1) * GAP, dest, m, turn: wordTurn(best.L, WORDS[best.w]) };
 }
 
 /* ---------- Пассажиры ----------
@@ -347,10 +402,10 @@ const GUESTS = {
 const DAYS = [
   { id: 1, look: 'r3', name: 'Первый день', time: 135, goal: [600, 1400, 2200], start: 'yard', yaw: 2.75, who: [['stud', 5], ['gran', 3]], mail: 0, script: [['stud', 'yard', 'inn'], ['gran', 'pier', 'square']], move: { tentacle: 0.5 } },
   { id: 2, look: 'r1', name: 'Совы бастуют', time: 150, goal: [700, 1500, 2500], start: 'post', yaw: 0.2, who: [['stud', 3], ['gran', 3], ['prof', 4]], mail: 0.5, script: [['mail', 'post', 'bridge'], ['prof']], move: { tentacle: 1 } },
-  { id: 3, look: 'r2', name: 'Туман и тролли', time: 160, goal: [1000, 2300, 3500], start: 'mill', yaw: 1.57, who: [['stud', 2], ['gran', 2], ['prof', 2], ['troll', 5]], mail: 0.3, script: [['troll', 'mill', 'yard']], move: { tentacle: 1, fall: 1 } },
+  { id: 3, look: 'r2', name: 'Туман и тролли', time: 160, goal: [1000, 2400, 3800], start: 'mill', yaw: 1.57, who: [['stud', 2], ['gran', 2], ['prof', 2], ['troll', 5]], mail: 0.3, script: [['troll', 'mill', 'yard']], move: { tentacle: 1, fall: 1 } },
   { id: 4, look: 'r4', name: 'Ночная смена', time: 165, goal: [1000, 2500, 4100], start: 'bank', yaw: 3.14, who: [['stud', 1], ['gran', 2], ['prof', 2], ['troll', 2], ['gob', 5]], mail: 0.3, script: [['gob', 'bank', 'station']], move: { tentacle: 1, fall: 1, ghost: 1 } },
-  { id: 5, look: 'r5', name: 'Гроза', time: 170, goal: [1000, 2600, 4400], start: 'farm', yaw: 1.05, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 5]], mail: 0.3, script: [['mer', 'farm', 'pier']], move: { tentacle: 1, fall: 1, spout: 1 } },
-  { id: 6, look: 'r6', name: 'Драконий рассвет', time: 180, goal: [1100, 2800, 4900], start: 'nursery', yaw: 0, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 2], ['drag', 5]], mail: 0.25, script: [['drag', 'nursery', 'station']], move: { tentacle: 1, fall: 1, jet: 1 } },
+  { id: 5, look: 'r5', name: 'Гроза', time: 170, goal: [1000, 2800, 5700], start: 'farm', yaw: 1.05, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 5]], mail: 0.3, script: [['mer', 'farm', 'pier']], move: { tentacle: 1, fall: 1, spout: 1 } },
+  { id: 6, look: 'r6', name: 'Драконий рассвет', time: 180, goal: [1100, 3000, 5700], start: 'nursery', yaw: 0, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 2], ['drag', 5]], mail: 0.25, script: [['drag', 'nursery', 'station']], move: { tentacle: 1, fall: 1, jet: 1 } },
 ];
 const FREE = { id: 0, look: 'r3', name: 'Вольный полёт', time: 1e9, goal: [0, 0, 0], start: 'yard', yaw: 2.75, who: Object.keys(GUESTS).map((k) => [k, 2]), mail: 0.3, script: [], move: { tentacle: 1, fall: 1, jet: 1 } };
 
@@ -359,7 +414,7 @@ function newShift(day, o) {
   buildCity(); o = o || {}; const T = day === 0 ? FREE : DAYS[clamp(day, 1, DAYS.length) - 1], rng = mulberry32((o.seed || 1) * 7919 + T.id * 131), up = (o.up || [0, 0, 0, 0, 0]).slice(), s = CITY.stops[o.start || T.start], back = dirOf(T.yaw, 0);
   const x = s.ring[0] - back[0] * (o.back || 130), z = s.ring[2] - back[2] * (o.back || 130); let y = s.ring[1] + 16; for (let k = 0; k < 30 && (wallAt(x, y, z) < 7 || y < floorAt(x, z) + 14); k++) y += 5;
   const G = { day: T, rng, up, look: o.look || T.look, t: 0, left: T.time, cash: 0, rides: [], over: false, ev: [], ev2: null, slow: 1, job: null, clients: [], trail: null, hat: null, seq: 0, gone: new Map(), combo: 0, comboT: 0, best: 0, seen: {}, coins: 0, hits: 0, stunts: 0, acc: 0, freeT: 0, idle: 0,
-    b: { x, y, z, yaw: T.yaw, p: -0.04, v: CFG.cruise, w: 0, ix: 0, iy: 0, fuel: 70, boost: false, safe: 0, near: 0, nearT: 0, skim: 0, scrape: 0, leaf: 0, wood: 0, dive: 0, dir: back, lost: 0, ti: 0 }, haz: CITY.props.filter((p) => MOVING[p.k] && (T.move[p.k] || 0) > ((p.seed * 17.3) % 1)) };
+    b: { x, y, z, yaw: T.yaw, p: -0.04, v: CFG.cruise, w: 0, ay: 0, ap: 0, pf: 0, pe: 0, da: 0, idle: 9, idleP: 9, mine: 0, ch: CFG.turbo, dash: 0, dashT: 0, boost: false, safe: 0, near: 0, nearT: 0, skim: 0, scrape: 0, leaf: 0, wood: 0, dive: 0, dir: back, lost: 0, ti: 0 }, haz: CITY.props.filter((p) => MOVING[p.k] && (T.move[p.k] || 0) > ((p.seed * 17.3) % 1)) };
   G.script = (o.script || T.script).slice(); fillClients(G); aim(G); return G;
 }
 const emit = (G, t, o) => G.ev.push({ t, ...o });
@@ -398,9 +453,16 @@ function aim(G, id) {
   for (let s = kind === 'gold' ? 26 : 34, k = 0; s < T.len - 14; s += gap, k++) { const i = s / GAP | 0, f = s / GAP - i, o = i * 3, q = (c) => T.p[o + c] + (T.p[Math.min(T.n - 1, i + 1) * 3 + c] - T.p[o + c]) * f; T.coins.push({ x: q(0), y: q(1), z: q(2), s, got: 0, v: kind === 'gold' && k % 9 === 8 ? 5 : 1 }); }
   G.trail = T; b.ti = 0; b.lost = 0; emit(G, 'trail', { kind });
 }
+/* Турбо: нажал — заряд ушёл, метлу толкнуло, рывок длится сам. Нажал ещё раз — рывок продлился вторым зарядом */
+const chargesOf = (up) => CFG.turbo + (up[1] > 2 ? 1 : 0) + (up[1] > 4 ? 1 : 0), turboTime = (up) => CFG.turboT * (1 + 0.06 * up[1]);
+function charge(G, k) { const b = G.b, was = b.ch | 0; b.ch = Math.min(chargesOf(G.up), b.ch + k); if ((b.ch | 0) > was) emit(G, 'charge', { n: b.ch | 0 }); }
+function turbo(G) {
+  const b = G.b; if (G.over || (b.dash > 0 && b.dashT < CFG.turboTwin)) return false; if (b.ch < 1) { emit(G, 'empty'); return false; }
+  b.ch -= 1; b.dash = Math.min(b.dash, turboTime(G.up)) + turboTime(G.up); b.dashT = 0; b.v += CFG.turboKick; G.dashes = (G.dashes || 0) + 1; emit(G, 'turbo', { n: b.ch | 0 }); return true;
+}
 /* Трюк: чем длиннее серия, тем дороже */
 function stunt(G, kind, base, o) {
-  const j = G.job, g = j && GUESTS[j.who]; G.combo++; G.comboT = CFG.combo; G.best = Math.max(G.best, G.combo); G.stunts++; const v = Math.round(base * (1 + 0.12 * Math.min(G.combo - 1, 12)) * (j && j.who === 'gran' ? 1.5 : 1)); G.cash += v; if (j) { j.tips += v; j.stunts++; j.mood = clamp(j.mood + (j.who === 'gran' ? 15 : j.who === 'prof' ? 2 : 5), 0, 100); j.calm = 0; } G.b.fuel = Math.min(100, G.b.fuel + CFG.fuelStunt); emit(G, 'stunt', { kind, v, n: G.combo, ...o });
+  const j = G.job, g = j && GUESTS[j.who]; G.combo++; G.comboT = CFG.combo; G.best = Math.max(G.best, G.combo); G.stunts++; const v = Math.round(base * (1 + 0.12 * Math.min(G.combo - 1, 12)) * (j && j.who === 'gran' ? 1.5 : 1)); G.cash += v; if (j) { j.tips += v; j.stunts++; j.mood = clamp(j.mood + (j.who === 'gran' ? 15 : j.who === 'prof' ? 2 : 5), 0, 100); j.calm = 0; } charge(G, CFG.chStunt); emit(G, 'stunt', { kind, v, n: G.combo, ...o });
 }
 function hurt(G, by, k) { // удар: настроение, серия, скорость
   const j = G.job, b = G.b; if (b.safe > 0) return; b.safe = CFG.safe; G.hits++; G.combo = 0; if (j) { j.hits++; j.mood = clamp(j.mood - (j.who === 'mail' ? 0 : 17 * GUESTS[j.who].hit * (k || 1) * (1 - 0.09 * G.up[4])), 0, 100); } emit(G, 'hit', { by });
@@ -408,28 +470,40 @@ function hurt(G, by, k) { // удар: настроение, серия, ско�
 
 const narrow = (b) => { for (const q of GATES) if (Math.abs(q.p[0] - b.x) < 52 && Math.abs(q.p[2] - b.z) < 52 && Math.abs(q.p[1] - b.y) < 24 && Math.hypot(q.p[0] - b.x, q.p[2] - b.z) < 52) return true; return false; }; // у лихих мест помощь держит крепче
 
+/* Сдвиг пальца: dy — доворот по курсу, dp — по тангажу, в радианах. Помощь сразу замолкает; мах прочь от тропы глушит её надолго. Мах вбок высоту не отбирает: её ведёт тропа, пока палец не пошёл вверх или вниз */
+function drag(G, dy, dp) {
+  const b = G.b, was = Math.abs(wrap(b.da - b.ay)); b.ay = clamp(b.ay + dy, -CFG.aimMax, CFG.aimMax); b.ap = clamp(b.ap + dp, -CFG.down, CFG.up); b.idle = 0; if (Math.abs(dp) > 0.55 * Math.abs(dy)) b.idleP = 0;
+  const now = Math.abs(wrap(b.da - b.ay)); if (now > was && now > 0.26) b.mine = CFG.mine; else if (now < was) b.mine = Math.min(b.mine, 0.3);
+}
+
 /* Один шаг физики */
 function step(G, inp, dt) {
   const b = G.b, U = G.up, j = G.job, g = j && j.who !== 'mail' ? GUESTS[j.who] : null, load = g ? 1 - (1 - g.w) * (1 - 0.1 * U[0]) : 1; G.t += dt;
-  // ввод
-  b.ix += (clamp(inp.x || 0, -1, 1) - b.ix) * Math.min(1, dt * 16); b.iy += (clamp(inp.y || 0, -1, 1) - b.iy) * Math.min(1, dt * 16); const T = G.trail; let aw = 0, ap = 0, aidW = 0;
+  const rt = dt / Math.max(0.35, G.slow); // настоящее время: в замедлении метла слушается руки так же быстро
+  b.idle += rt; b.idleP += rt; b.mine = Math.max(0, b.mine - rt); const own = 1 - step01(0, 0.45, b.mine), rest = step01(CFG.rest0, CFG.rest1, b.idle) * own, restP = step01(CFG.rest0, CFG.rest1, b.idleP) * own, T = G.trail; let aw = 0, ap = 0, aidW = 0, aidP = 0, bend = 0;
   if (T) { // где мы на тропе и куда она зовёт
     let bi = b.ti, bd = 1e9; for (let i = Math.max(0, b.ti - 4); i < Math.min(T.n, b.ti + 14); i++) { const o = i * 3, d = (T.p[o] - b.x) ** 2 + (T.p[o + 1] - b.y) ** 2 + (T.p[o + 2] - b.z) ** 2; if (d < bd) { bd = d; bi = i; } } b.ti = bi; bd = Math.sqrt(bd); b.off = bd;
-    const tight = narrow(b), li = Math.min(T.n - 1, bi + Math.max(3, Math.round(b.v * CFG.look * (tight ? 0.8 : 1) / GAP))) * 3, dx = T.p[li] - b.x, dy = T.p[li + 1] - b.y, dz = T.p[li + 2] - b.z, dh = Math.hypot(dx, dz), da = wrap(Math.atan2(dx, -dz) - b.yaw); aidW = (inp.hold ? 1 : 0) * (tight ? 1 : CFG.aid) * step01(CFG.aidR, 9, bd) * step01(2.4, 1.2, Math.abs(da)); const opp = Math.sign(da) !== Math.sign(b.ix) ? Math.abs(b.ix) : 0; aw = clamp(da * 3.1, -1.5, 1.5) * aidW * (1 - 0.8 * opp); ap = Math.atan2(dy, dh || 1);
-    b.lost = bd > 85 ? b.lost + dt : Math.max(0, b.lost - dt * 2); if (b.lost > 2.2) aim(G, G.job ? undefined : G.goal);
+    const tight = narrow(b), li = Math.min(T.n - 1, bi + Math.max(3, Math.round(b.v * CFG.look * (tight ? 0.8 : 1) / GAP))) * 3, dx = T.p[li] - b.x, dy = T.p[li + 1] - b.y, dz = T.p[li + 2] - b.z, dh = Math.hypot(dx, dz), da = wrap(Math.atan2(dx, -dz) - b.yaw); b.da = da; aidP = (inp.hold ? 1 : 0) * (tight ? 1 : CFG.aid) * step01(CFG.aidR, 9, bd) * step01(2.3, 1.3, Math.abs(da)); aidW = aidP * rest; aidP *= restP; bend = step01(0.75, 1.6, Math.abs(da)) * step01(60, 25, bd); aw = clamp(da * 3, -1.5, 1.5) * aidW; ap = Math.atan2(dy, dh || 1);
+    const past = bd > 20 && Math.abs(da) > 1.25; b.lost = bd > 85 || past ? b.lost + dt * (past ? 2.2 / CFG.back : 1) : Math.max(0, b.lost - dt * 2); if (b.lost > 2.2) aim(G, G.job ? undefined : G.goal);
   }
+  // у кольца цели: смотрим мимо — притормозить и довернуть, а не кружить вокруг
+  let miss = 0; if (T && !(j && j.st === 'board')) { const q = CITY.stops[T.dest].ring, dx = q[0] - b.x, dy = q[1] - b.y, dz = q[2] - b.z, dh = Math.hypot(dx, dz), d = Math.hypot(dh, dy); if (d < CFG.goalR) { const da = wrap(Math.atan2(dx, -dz) - b.yaw); miss = step01(CFG.goalR, 50, d) * step01(0.35, 1.1, Math.abs(da)); const near = miss * (inp.hold ? 1 : 0), k = near * rest, kp = near * restP; aw = lerp(aw, clamp(da * 3, -CFG.goalTurn, CFG.goalTurn), k); if (kp > 0) { ap = lerp(ap, Math.atan2(dy, dh || 1), kp); aidP = Math.max(aidP, kp * CFG.aid); } } }
+  miss = Math.max(miss, bend * 0.65); // и на крутом изгибе тропы
   // увод от стены по курсу: чаще проскочишь впритирку, чем врежешься
   let dw = 0, dp = 0, slow = 0; { const heavy = j && j.who === 'troll', L = b.v * CFG.dodgeT, f = (x, y, z) => Math.min(wallAt(x, y, z), heavy ? 9 : propsAt(x, y, z, G.gone)), R = [Math.cos(b.yaw), 0, Math.sin(b.yaw)];
     for (const k of [0.5, 1, 1.5]) { const F = dirOf(b.yaw + b.w * CFG.dodgeT * k * 0.5, b.p), x = b.x + F[0] * L * k, y = b.y + F[1] * L * k, z = b.z + F[2] * L * k, d = f(x, y, z); if (d < CFG.dodgeD) { const n = solidGrad(x, y, z, f), q = Math.min(1.3, (CFG.dodgeD - d) / CFG.dodgeD) * (k > 1 ? CFG.dodgeFar : 1); slow = Math.max(slow, Math.min(1, q)); let sd = n[0] * R[0] + n[2] * R[2], up = n[1]; if (Math.abs(sd) < 0.35 && Math.abs(up) < 0.45) { const a = f(x + R[0] * 7, y, z + R[2] * 7), c = f(x - R[0] * 7, y, z - R[2] * 7), u = f(x, y + 7, z); if (u > a && u > c) up = 1; else sd = a > c ? 1 : -1; } if (Math.abs(sd) * q > Math.abs(dw)) dw = sd * q; if (Math.abs(up) * q > Math.abs(dp)) dp = up * q; }
-      const t = treeAt(x, y, z); if (t.d < 0.8 && t.stem < 3.4) { const sd = t.x * R[0] + t.z * R[2], q = 0.75 * (0.8 - t.d) / 2 * (1 - 0.6 * Math.abs(b.ix)); if (Math.abs(q) > Math.abs(dw)) dw = (sd >= 0 ? 1 : -1) * Math.min(1, q); } } }
-  // поворот и тангаж
-  const agile = CFG.turn * (1 + 0.075 * U[3]) * load; b.w += (clamp(b.ix * agile * (1 - Math.min(0.7, Math.abs(dw)) * (b.ix * dw < 0 ? 1 : 0)) + aw + dw * CFG.dodge, -agile * (1.15 + Math.abs(dw)), agile * (1.15 + Math.abs(dw))) - b.w) * Math.min(1, dt * CFG.turnLag); b.yaw = wrap(b.yaw + b.w * dt);
-  let want = b.iy > 0 ? b.iy * CFG.up : b.iy * CFG.down; want += clamp(ap, -0.7, 0.7) * aidW / CFG.aid * 0.92 * (1 - Math.min(1, Math.abs(b.iy) * 1.1)) + dp * 0.8 + 0.55 * b.wood * (1 - Math.max(0, -b.iy)); if (b.y > CFG.roof) want = Math.min(want, -0.12 * (b.y - CFG.roof) / 20);
-  for (const s of [0.35, 0.8]) { const L = b.v * s, cx = b.x + b.dir[0] * L, cz = b.z + b.dir[2] * L, c = b.y - floorAt(cx, cz) - CFG.guard, slope = -c / Math.max(L, 6); if (slope > Math.tan(want)) want = Math.max(want, Math.atan(slope)); } want = Math.min(want, 1.15); b.p += (want - b.p) * Math.min(1, dt * CFG.pitchLag);
+      const t = treeAt(x, y, z); if (t.d < 0.8 && t.stem < 3.4) { const sd = t.x * R[0] + t.z * R[2], q = 0.75 * (0.8 - t.d) / 2 * (b.idle < 0.25 ? 0.4 : 1); if (Math.abs(q) > Math.abs(dw)) dw = (sd >= 0 ? 1 : -1) * Math.min(1, q); } } }
+  // поворот: сначала рука, потом помощь; увод от стены уступает руке, если она тянет в другую сторону
+  const agile = (1 + 0.07 * U[3]) * load, most = CFG.turn * agile, pull = clamp(b.ay * CFG.aimK * agile, -most, most); b.ay -= pull * rt; if (pull * dw < 0) dw *= 1 - 0.6 * Math.min(1, Math.abs(pull) / 1.2);
+  b.w += (clamp((pull * rt) / dt + aw + dw * CFG.dodge, -most * 1.4 * rt / dt, most * 1.4 * rt / dt) - b.w) * Math.min(1, rt * 36); b.yaw = wrap(b.yaw + b.w * dt);
+  // тангаж: pf — рука, быстро; pe — тропа, склон и кроны, плавно
+  if (b.idle > 0.15) b.ap *= Math.exp(-(inp.touch ? CFG.level : CFG.levelOff) * rt); const auto = aidP / CFG.aid, mineP = b.ap * (1 - Math.min(1, auto)); b.pf += (mineP - b.pf) * Math.min(1, rt * CFG.aimK * agile);
+  let want = mineP + clamp(ap, -0.7, 0.7) * Math.min(1, auto) * 0.92 + dp * 0.8 + 0.55 * b.wood * (1 - clamp(-b.ap / 0.5, 0, 1)); if (b.y > CFG.roof) want = Math.min(want, -0.12 * (b.y - CFG.roof) / 20);
+  for (const s of [0.35, 0.8]) { const L = b.v * s, cx = b.x + b.dir[0] * L, cz = b.z + b.dir[2] * L, c = b.y - floorAt(cx, cz) - CFG.guard, slope = -c / Math.max(L, 6); if (slope > Math.tan(want)) want = Math.max(want, Math.atan(slope)); } want = Math.min(want, 1.15); { const e = want - mineP; b.pe += (e - b.pe) * Math.min(1, dt * CFG.selfLag * (e > b.pe ? 1.5 : 1)); b.p = clamp(b.pf + b.pe, -1.1, 1.15); }
   const far = Math.hypot(b.x, b.z); if (far > CFG.edge) { const da = wrap(Math.atan2(-b.x, b.z) - b.yaw); b.yaw = wrap(b.yaw + clamp(da, -1, 1) * dt * clamp((far - CFG.edge) / 60, 0, 2.2)); }
   // скорость
-  b.boost = (!!inp.boost && b.fuel > 0.5) || b.sneeze > 0; if (inp.boost && b.fuel > 0 && !(b.sneeze > 0)) b.fuel = Math.max(0, b.fuel - CFG.fuelBurn * (1 - 0.07 * U[1]) * dt); else b.fuel = Math.min(100, b.fuel + CFG.fuelIdle * dt); if (b.fuel <= 0.5) b.dry = 0.6; b.dry = Math.max(0, (b.dry || 0) - dt); if (b.dry > 0 && !(b.sneeze > 0)) b.boost = false;
-  const cr = CFG.cruise * (1 + 0.05 * U[0]) * (0.86 + 0.14 * load), vt = cr * (1 - CFG.brake * slow) * (b.boost ? CFG.boostK * (1 + 0.035 * U[1]) : 1) - Math.sin(b.p) * CFG.slope - Math.abs(b.w) * 2.2; b.v += (vt - b.v) * Math.min(1, dt * (vt > b.v ? CFG.accUp * (b.boost ? 2.6 : 1) : lerp(CFG.accDn, CFG.brakeLag, slow))); b.sneeze = Math.max(0, (b.sneeze || 0) - dt);
+  b.dash = Math.max(0, b.dash - dt); b.dashT += rt; b.boost = b.dash > 0 || b.sneeze > 0; charge(G, CFG.chIdle * dt);
+  const cr = CFG.cruise * (1 + 0.05 * U[0]) * (0.86 + 0.14 * load), va = cr * (1 - CFG.brake * slow) * (1 - CFG.goalSlow * miss) * (b.boost ? CFG.boostK * (1 + 0.035 * U[1]) : 1) - Math.sin(b.p) * CFG.slope - Math.min(3, Math.abs(b.w)) * 1.3, vt = Math.max(CFG.slowest, va); b.v += (vt - b.v) * Math.min(1, dt * (vt > b.v ? CFG.accUp * (b.boost ? 2.6 : 1) : lerp(CFG.accDn, CFG.brakeLag, Math.max(slow, miss)))); b.sneeze = Math.max(0, (b.sneeze || 0) - dt);
   b.dir = dirOf(b.yaw, b.p); b.x += b.dir[0] * b.v * dt; b.y += b.dir[1] * b.v * dt; b.z += b.dir[2] * b.v * dt; b.safe = Math.max(0, b.safe - dt);
   touch(G, dt); hazards(G, dt); world(G, dt); jobs(G, dt);
   // серия, время, дорожка опыта
@@ -444,11 +518,11 @@ function touch(G, dt) {
     if (dp < dw && heavy && ph && ph.k !== 'isle' && ph.k !== 'hut') { gone.set(ph.id, G.t); emit(G, 'smash', { id: ph.id, k: ph.k }); stunt(G, 'smash', 9); b.v *= 0.93; }
     else {
       const n = solidGrad(b.x, b.y, b.z, f).slice(), vx = b.dir[0] * b.v, vy = b.dir[1] * b.v, vz = b.dir[2] * b.v, vn = vx * n[0] + vy * n[1] + vz * n[2]; for (let k = 0; k < 1; k++) { b.x += n[0] * (R - d); b.y += n[1] * (R - d); b.z += n[2] * (R - d); }
-      if (vn < 0) { const hard = -vn > CFG.hitV * Math.max(1, b.v / CFG.cruise), e = hard ? 1.35 : 1.04, x = vx - n[0] * vn * e, y = vy - n[1] * vn * e, z = vz - n[2] * vn * e, l = Math.hypot(x, y, z) || 1; b.yaw = Math.atan2(x, -z); b.p = clamp(Math.asin(clamp(y / l, -1, 1)), -0.9, 0.9); b.dir = [x / l, y / l, z / l]; if (hard) { b.v = Math.max(15, l * CFG.hitKeep); hurt(G, dp < dw && ph ? ph.k : 'wall'); } else { b.v = Math.max(20, b.v * (1 - 0.45 * dt)); b.scrape += dt; if (b.scrape > 0.12) { b.scrape = 0; emit(G, 'scrape'); if (G.job && G.job.who !== 'mail') G.job.mood = clamp(G.job.mood - 0.9 * GUESTS[G.job.who].hit, 0, 100); } } }
+      if (vn < 0) { const hard = -vn > CFG.hitV * Math.max(1, b.v / CFG.cruise), e = hard ? 1.35 : 1.04, x = vx - n[0] * vn * e, y = vy - n[1] * vn * e, z = vz - n[2] * vn * e, l = Math.hypot(x, y, z) || 1; b.yaw = Math.atan2(x, -z); b.p = clamp(Math.asin(clamp(y / l, -1, 1)), -0.9, 0.9); b.pe = b.p; b.pf = 0; b.dir = [x / l, y / l, z / l]; if (hard) b.ay = b.ap = 0; else b.ay *= 0.5; if (hard) { b.v = Math.max(15, l * CFG.hitKeep); hurt(G, dp < dw && ph ? ph.k : 'wall'); } else { b.v = Math.max(20, b.v * (1 - 0.45 * dt)); b.scrape += dt; if (b.scrape > 0.12) { b.scrape = 0; emit(G, 'scrape'); if (G.job && G.job.who !== 'mail') G.job.mood = clamp(G.job.mood - 0.9 * GUESTS[G.job.who].hit, 0, 100); } } }
     } b.near = 0; b.nearT = 0;
   } else if (d < CFG.nearD) { if (!b.nearT) b.near = d; b.near = Math.min(b.near, d); b.nearT += dt; }
   else if (d > CFG.nearD + 1.2 && b.nearT) { if (b.safe <= 0 && b.v > 26 && (b.nearCd || 0) < G.t) { stunt(G, 'near', b.near < 2 ? 7 : 5); b.nearCd = G.t + 0.7; } b.nearT = 0; }
-  const fl = landAt(b.x, b.z), low = Math.max(fl, 0); if (b.y < low + 1.0) { b.y = low + 1.0; if (b.p < 0) b.p = 0.02; if (fl > 0.3) { b.scrape += dt; if (b.scrape > 0.15) { b.scrape = 0; emit(G, 'scrape', { ground: 1 }); } } }
+  const fl = landAt(b.x, b.z), low = Math.max(fl, 0); if (b.y < low + 1.0) { b.y = low + 1.0; if (b.p < 0) { b.p = 0.02; b.pe = 0.02 - b.pf; if (b.ap < 0) b.ap *= 0.9; } if (fl > 0.3) { b.scrape += dt; if (b.scrape > 0.15) { b.scrape = 0; emit(G, 'scrape', { ground: 1 }); } } }
   if (fl < -0.4 && b.y < 3.6) { b.skim += dt; if (b.skim > 0.55) { b.skim -= 0.55; G.skims = (G.skims || 0) + 1; if (G.skims % 3 === 1) stunt(G, 'skim', 2); emit(G, 'skim'); } } else b.skim = Math.max(0, b.skim - dt * 2);
   const tr = treeAt(b.x, b.y, b.z); b.wood += ((tr.d < 0.6 ? 1 : 0) - b.wood) * Math.min(1, dt * 3); if (tr.d < 0.4) { b.leaf += dt; b.v = Math.max(24, b.v * (1 - 0.55 * dt)); if (b.leaf > 0.07) { b.leaf = 0; emit(G, 'leaves'); } if (tr.stem < 0.6 && !(b.bark > G.t)) { b.bark = G.t + 0.5; b.x += tr.x * 0.7; b.z += tr.z * 0.7; b.v *= 0.80; b.yaw = wrap(b.yaw + (b.dir[0] * tr.z * -1 - b.dir[2] * -tr.x > 0 ? 1 : -1) * 0.12); emit(G, 'branch'); if (G.job && G.job.who !== 'mail') G.job.mood = clamp(G.job.mood - 5 * GUESTS[G.job.who].hit, 0, 100); } }
   if (b.p < -0.5) b.dive += b.v * -Math.sin(b.p) * dt; else { if (b.dive > 46) stunt(G, 'dive', 8); b.dive = 0; }
@@ -462,7 +536,7 @@ function hazards(G) {
 /* Монеты, лихие места */
 function world(G, dt) {
   const b = G.b, T = G.trail, px = b.px === undefined ? b.x : b.px, py = b.py === undefined ? b.y : b.py, pz = b.pz === undefined ? b.z : b.pz, reach = CFG.coinR + 0.8 * G.up[2];
-  if (T) for (let i = Math.max(0, T.ci - 3); i < T.coins.length; i++) { const c = T.coins[i]; if (c.got) { if (i === T.ci) T.ci++; continue; } const s = b.ti * GAP; if (c.s > s + 40) break; const dx = b.x - c.x, dy = b.y - c.y, dz = b.z - c.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 < reach * reach) { c.got = G.t; G.coins += c.v; G.cash += c.v; b.fuel = Math.min(100, b.fuel + CFG.fuelCoin * (1 + 0.12 * G.up[2]) * (c.v > 1 ? 4 : 1)); if (G.combo) G.comboT = Math.max(G.comboT, CFG.combo * 0.55); if (G.job) { G.job.coins += c.v; G.job.mood = clamp(G.job.mood + (G.job.who === 'gob' ? 0.8 : 0.35), 0, 100); } emit(G, 'coin', { x: c.x, y: c.y, z: c.z, v: c.v }); } else if (c.s < s - 14 && i === T.ci) T.ci++; }
+  if (T) for (let i = Math.max(0, T.ci - 3); i < T.coins.length; i++) { const c = T.coins[i]; if (c.got) { if (i === T.ci) T.ci++; continue; } const s = b.ti * GAP; if (c.s > s + 40) break; const dx = b.x - c.x, dy = b.y - c.y, dz = b.z - c.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 < reach * reach) { c.got = G.t; G.coins += c.v; G.cash += c.v; charge(G, CFG.chCoin * (1 + 0.12 * G.up[2]) * (c.v > 1 ? 4 : 1)); if (G.combo) G.comboT = Math.max(G.comboT, CFG.combo * 0.55); if (G.job) { G.job.coins += c.v; G.job.mood = clamp(G.job.mood + (G.job.who === 'gob' ? 0.8 : 0.35), 0, 100); } emit(G, 'coin', { x: c.x, y: c.y, z: c.z, v: c.v }); } else if (c.s < s - 14 && i === T.ci) T.ci++; }
   for (const q of GATES) { const dx = b.x - q.p[0], dy = b.y - q.p[1], dz = b.z - q.p[2]; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue; const d = Math.hypot(dx, dy, dz); let ok = false; if (!q.n[0] && !q.n[2]) ok = d < q.r; else { const a = dx * q.n[0] + dz * q.n[2], a0 = (px - q.p[0]) * q.n[0] + (pz - q.p[2]) * q.n[2]; ok = a * a0 <= 0 && d < q.r; } if (ok && (G.seen[q.id] || -99) < G.t - 9) { G.seen[q.id] = G.t; stunt(G, 'gate', 16, { gate: q.id }); } }
   b.px = b.x; b.py = b.y; b.pz = b.z;
 }
@@ -475,7 +549,7 @@ function jobs(G, dt) {
   j.t += dt; if (j.st === 'board') { G.slow = CFG.slow; if (j.t > CFG.boardT * CFG.slow) { j.st = 'ride'; j.t = 0; emit(G, 'seat', { who: j.who }); fillClients(G); } return; }
   G.slow = Math.min(1, G.slow + dt * 2.4); j.time += dt; const g = j.who === 'mail' ? null : GUESTS[j.who]; j.calm += dt;
   if (g) quirks(G, j, g, dt);
-  for (const q of j.drops) { if (q.done) continue; const m = q.m.p, dx = m[0] - b.x, dy = m[1] - b.y, dz = m[2] - b.z, d = Math.hypot(dx, dy, dz), ah = dx * b.dir[0] + dy * b.dir[1] + dz * b.dir[2]; q.min = Math.min(q.min, d); if (d < (q.m.air ? CFG.mailAir : CFG.mailR) && (ah < d * 0.72 || d < 7)) { q.done = G.t; const near = clamp(1 - (q.min - 5) / 12, 0, 1), v = Math.round((j.who === 'mail' ? CFG.mailPay * 0.55 : 4) * (1 + near)); G.cash += v; j.tips += v; j.sent++; if (near > 0.75) j.close++; G.combo++; G.comboT = CFG.combo; b.fuel = Math.min(100, b.fuel + 8); emit(G, 'mail', { p: m, v, near, n: j.sent, of: j.drops.length, id: q.m.id }); } else if (b.ti > q.ti + 9) { q.done = -1; if (j.who === 'mail') { j.mood = Math.max(0, j.mood - 14); emit(G, 'missed', { p: m }); } } }
+  for (const q of j.drops) { if (q.done) continue; const m = q.m.p, dx = m[0] - b.x, dy = m[1] - b.y, dz = m[2] - b.z, d = Math.hypot(dx, dy, dz), ah = dx * b.dir[0] + dy * b.dir[1] + dz * b.dir[2]; q.min = Math.min(q.min, d); if (d < (q.m.air ? CFG.mailAir : CFG.mailR) && (ah < d * 0.72 || d < 7)) { q.done = G.t; const near = clamp(1 - (q.min - 5) / 12, 0, 1), v = Math.round((j.who === 'mail' ? CFG.mailPay * 0.55 : 4) * (1 + near)); G.cash += v; j.tips += v; j.sent++; if (near > 0.75) j.close++; G.combo++; G.comboT = CFG.combo; charge(G, CFG.chMail); emit(G, 'mail', { p: m, v, near, n: j.sent, of: j.drops.length, id: q.m.id }); } else if (b.ti > q.ti + 9) { q.done = -1; if (j.who === 'mail') { j.mood = Math.max(0, j.mood - 14); emit(G, 'missed', { p: m }); } } }
   const r = CITY.stops[j.to].ring; if ((b.x - r[0]) ** 2 + ((b.y - r[1]) * 0.8) ** 2 + (b.z - r[2]) ** 2 < CFG.ringR ** 2) finish1(G, j);
 }
 function nearest(T, m) { let i = 0, d = 1e9; for (let k = 0; k < T.n; k++) { const q = Math.hypot(T.p[k * 3] - m[0], T.p[k * 3 + 1] - m[1], T.p[k * 3 + 2] - m[2]); if (q < d) { d = q; i = k; } } return { i, d }; }
@@ -487,15 +561,15 @@ function mailFor(j, T) { // что разнести по пути: почтов�
 function pickWay(G, j, fix) {
   const b = G.b, { D } = distFrom(j.from), mail = j.who === 'mail', lo = mail ? 600 : 380, hi = mail ? 1500 : 1250; let L = STOPS.filter((s) => s.id !== j.to && D[s.id] > lo && D[s.id] < hi && !G.clients.some((c) => c.stop === s.id)).map((s) => s.id);
   if (mail) L = L.map((id) => [id, mailOn(j.from, id).length]).sort((p, q) => q[1] - p[1]).slice(0, 6).map((q) => q[0]); else { for (let i = L.length - 1; i > 0; i--) { const k = (G.rng() * (i + 1)) | 0, q = L[i]; L[i] = L[k]; L[k] = q; } L.length = Math.min(L.length, 8); }
-  let best = j.to, bv = -9, n = 0; for (const to of [j.to, ...(fix ? [] : L)]) { const T = route([b.x, b.y, b.z], b.dir, to), o = Math.min(T.n - 1, 24) * 3, dx = T.p[o] - b.x, dy = T.p[o + 1] - b.y, dz = T.p[o + 2] - b.z, ahead = (dx * b.dir[0] + dy * b.dir[1] + dz * b.dir[2]) / (Math.hypot(dx, dy, dz) || 1), box = mail ? mailFor(j, T).length : 0, v = Math.min(ahead, 0.75) * (mail ? 1.3 : 2.4) + box + (to === j.to ? 0.5 : 0); if (v > bv) { bv = v; best = to; n = box; } }
+  let best = j.to, bv = -9, n = 0; for (const to of [j.to, ...(fix ? [] : L)]) { const T = route([b.x, b.y, b.z], b.dir, to, true), o = Math.min(T.n - 1, 24) * 3, dx = T.p[o] - b.x, dy = T.p[o + 1] - b.y, dz = T.p[o + 2] - b.z, ahead = (dx * b.dir[0] + dy * b.dir[1] + dz * b.dir[2]) / (Math.hypot(dx, dy, dz) || 1), box = mail ? mailFor(j, T).length : 0, v = Math.min(ahead, 0.75) * (mail ? 1.3 : 2.4) + box + (to === j.to ? 0.5 : 0); if (v > bv) { bv = v; best = to; n = box; } }
   j.to = best; j.len = D[best]; j.pay = Math.round(mail ? CFG.mailPay * Math.min(5, n) : (CFG.fare0 + CFG.fareM * j.len) * GUESTS[j.who].k); aim(G);
 }
 function quirks(G, j, g, dt) {
   const b = G.b, m = (v) => { j.mood = clamp(j.mood + v, 0, 100); };
   if (j.time > j.par) m(-dt * (j.who === 'gob' ? 2.6 : 1.2));
   if (j.who === 'gran') { if (j.calm > 3) m(-dt * 3.2); if (b.boost) m(dt * 3); }
-  else if (j.who === 'mer') { if (Math.abs(b.w) > 1.25 || b.p < -0.6) m(-dt * 5); if (b.y < 5 && landAt(b.x, b.z) < 0) { if (j.mood < 98) j.wet = (j.wet || 0) + dt; m(dt * 14); if ((j.wet || 0) > 0.9) { j.wet = 0; emit(G, 'refill'); } } }
-  else if (j.who === 'drag') { j.nose = (j.nose === undefined ? 3.4 : j.nose) - dt; if (j.nose < 0.9 && !j.ach) { j.ach = 1; emit(G, 'ach'); } if (j.nose <= 0) { j.nose = 4.6 + 2 * G.rng(); j.ach = 0; b.sneeze = 1.15; b.fuel = Math.min(100, b.fuel + 6); emit(G, 'sneeze'); for (const p of CITY.props) if (!p.moving && !G.gone.has(p.id) && p.k !== 'isle' && p.k !== 'hut' && p.body) { const dx = p.x - b.x, dy = p.y - b.y, dz = p.z - b.z, d = Math.hypot(dx, dy, dz); if (d < 62 && (dx * b.dir[0] + dz * b.dir[2]) / (d || 1) > 0.93) { G.gone.set(p.id, G.t); emit(G, 'smash', { id: p.id, k: p.k, fire: 1 }); stunt(G, 'smash', 6); } } } }
+  else if (j.who === 'mer') { if (Math.abs(b.w) > CFG.spill || b.p < -0.6) m(-dt * 5); if (b.y < 5 && landAt(b.x, b.z) < 0) { if (j.mood < 98) j.wet = (j.wet || 0) + dt; m(dt * 14); if ((j.wet || 0) > 0.9) { j.wet = 0; emit(G, 'refill'); } } }
+  else if (j.who === 'drag') { j.nose = (j.nose === undefined ? 3.4 : j.nose) - dt; if (j.nose < 0.9 && !j.ach) { j.ach = 1; emit(G, 'ach'); } if (j.nose <= 0) { j.nose = 4.6 + 2 * G.rng(); j.ach = 0; b.sneeze = 1.15; charge(G, 0.11); emit(G, 'sneeze'); for (const p of CITY.props) if (!p.moving && !G.gone.has(p.id) && p.k !== 'isle' && p.k !== 'hut' && p.body) { const dx = p.x - b.x, dy = p.y - b.y, dz = p.z - b.z, d = Math.hypot(dx, dy, dz); if (d < 62 && (dx * b.dir[0] + dz * b.dir[2]) / (d || 1) > 0.93) { G.gone.set(p.id, G.t); emit(G, 'smash', { id: p.id, k: p.k, fire: 1 }); stunt(G, 'smash', 6); } } } }
   else if (j.who === 'prof') { if (!j.hat && j.time > 4.5 + (j.len % 5) && G.trail && G.trail.n - b.ti > 40) { j.hat = 1; G.hat = { s: b.ti * GAP + 34, x: 0, y: 0, z: 0, t: 0, ph: G.rng() * 6 }; emit(G, 'hat'); }
     if (G.hat && G.trail) { const h = G.hat, T = G.trail; h.t += dt; h.s += dt * lerp(b.v * 0.92, CFG.cruise * 0.70, step01(1.2, 4.5, h.t)); const i = Math.min(T.n - 2, h.s / GAP | 0), o = i * 3, tx = T.p[o + 3] - T.p[o], tz = T.p[o + 5] - T.p[o + 2], tl = Math.hypot(tx, tz) || 1, q = Math.sin(h.t * 1.9 + h.ph) * 4.2 * Math.min(1, h.t); h.x = T.p[o] - tz / tl * q; h.y = T.p[o + 1] + Math.sin(h.t * 2.7) * 1.6 + 0.6; h.z = T.p[o + 2] + tx / tl * q; const d = Math.hypot(h.x - b.x, h.y - b.y, h.z - b.z); if (h.t > 0.8 && d < 3.6 + 0.5 * G.up[2]) { G.hat = null; j.hat = 2; m(20); stunt(G, 'hat', 16); } else if (h.t > 11 || b.ti * GAP > h.s + 12 || i >= T.n - 3) { G.hat = null; j.hat = 3; m(-16); emit(G, 'nohat'); } } }
 }
@@ -505,14 +579,14 @@ function finish1(G, j) {
   const ride = { who: j.who, from: j.from, to: j.to, stars, pay: j.pay, tip, quick, sum, bonus, mood: j.mood, hits: j.hits, stunts: j.stunts, hat: j.hat || 0, time: j.time, par: j.par, coins: j.coins, tips: j.tips, sent: j.sent, of: j.drops.length, fast }; G.rides.push(ride); G.job = null; G.slow = CFG.slow; G.freeT = 0; emit(G, 'drop', ride); fillClients(G); aim(G);
 }
 /* Продвинуть игру на dt настоящих секунд; возвращает долю недосчитанного шага */
-function advance(G, inp, dt) { G.acc += Math.min(dt, 0.1) * G.slow; while (G.acc >= CFG.step && !G.over) { G.acc -= CFG.step; step(G, inp, CFG.step); } return G.acc; }
+function advance(G, inp, dt) { if (inp.turbo) turbo(G); if (inp.dy || inp.dp) drag(G, inp.dy || 0, inp.dp || 0); if (inp.ap !== undefined) { G.b.ap = inp.ap; if (inp.ap) G.b.idle = G.b.idleP = 0; } G.acc += Math.min(dt, 0.1) * G.slow; while (G.acc >= CFG.step && !G.over) { G.acc -= CFG.step; step(G, inp, CFG.step); } return G.acc; }
 
 /* ---------- Итог смены и мастерская ---------- */
 function result(G) { const n = G.rides.length, avg = n ? G.rides.reduce((a, r) => a + r.stars, 0) / n : 0, stars = G.day.goal.filter((q) => G.cash >= q && n > 0).length; return { cash: Math.round(G.cash), rides: n, avg, stars: G.day.id ? stars : 0, best: G.best, hits: G.hits, stunts: G.stunts, coins: G.coins }; }
 const costOf = (lv) => COST[lv];
 const PARTS = [
   { id: 'shaft', name: 'Древко', en: 'Shaft', does: 'летит быстрее', doesEn: 'flies faster' },
-  { id: 'twigs', name: 'Прутья', en: 'Twigs', does: 'газ сильнее и дольше', doesEn: 'stronger, longer boost' },
+  { id: 'twigs', name: 'Прутья', en: 'Twigs', does: 'турбо дольше и чаще', doesEn: 'longer, more turbo' },
   { id: 'magnet', name: 'Кольца', en: 'Rings', does: 'тянут монеты издалека', doesEn: 'pull coins from afar' },
   { id: 'grip', name: 'Стремена', en: 'Stirrups', does: 'поворачивает резче', doesEn: 'turns sharper' },
   { id: 'seat', name: 'Седло', en: 'Saddle', does: 'пассажир добрее', doesEn: 'happier passengers' },
@@ -527,18 +601,23 @@ function settle(S, G) {
 const cost = (S, k) => (S.up[k] < 5 ? COST[S.up[k]] : 0);
 function buy(S, k) { const c = cost(S, k); if (!c || S.purse < c) return false; S.purse -= c; S.up[k]++; return true; }
 
-/* ---------- Боты: ведут метлу по тропе с ошибками ---------- */
+/* ---------- Боты: играют махами, как люди ----------
+   Посмотрел на тропу впереди (look, с), через wait решился, повёл пальцем sec секунд с ошибкой err и дрожью jit, отдохнул every и смотрит снова. Мелочь меньше dead не правит */
 const BOTS = {
   zero: { none: true }, random: { rnd: true },
-  novice: { lag: 0.30, err: 0.42, gain: 1.7, boost: 0, look: 0.66 }, casual: { lag: 0.18, err: 0.22, gain: 2.1, boost: 0.35, look: 0.56 }, pro: { lag: 0.08, err: 0.07, gain: 2.7, boost: 0.9, look: 0.48 },
+  novice: { wait: 0.34, every: 0.55, sec: 0.20, err: 0.45, jit: 0.10, dead: 0.17, look: 0.80, turbo: 0 },
+  casual: { wait: 0.22, every: 0.34, sec: 0.16, err: 0.25, jit: 0.055, dead: 0.11, look: 0.68, turbo: 2 },
+  pro: { wait: 0.11, every: 0.16, sec: 0.12, err: 0.10, jit: 0.02, dead: 0.06, look: 0.56, turbo: 1 },
 };
 const straight = (T, i, k) => { const a = i * 3, b = Math.min(T.n - 2, i + (k >> 1)) * 3, c = Math.min(T.n - 1, i + k) * 3, u = [0, 1, 2].map((q) => T.p[b + q] - T.p[a + q]), v = [0, 1, 2].map((q) => T.p[c + q] - T.p[b + q]); return Math.acos(clamp((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / ((Math.hypot(...u) * Math.hypot(...v)) || 1), -1, 1)); }; // насколько тропа изгибается впереди
 function botInput(G, B, dt) {
-  const S = G.bot || (G.bot = { rng: mulberry32(G.day.id * 97 + 5), q: [], nx: 0, ny: 0, t: 0, x: 0, y: 0 }), b = G.b, T = G.trail; if (B.none) return { x: 0, y: 0, boost: false, hold: false };
-  S.t -= dt; if (S.t <= 0) { S.t = 0.35 + 0.4 * S.rng(); S.nx = (S.rng() * 2 - 1); S.ny = (S.rng() * 2 - 1); } if (B.rnd) return { x: S.nx, y: S.ny * 0.6, boost: S.nx > 0.7, hold: true }; if (!T) return { x: 0, y: 0, hold: true };
-  let tx, ty, tz; const h = G.hat && G.hat.t > 0.4 ? G.hat : null; if (h && B.gain > 1.9) { tx = h.x; ty = h.y; tz = h.z; } else { const i = Math.min(T.n - 1, b.ti + Math.round(b.v * B.look / GAP)) * 3; tx = T.p[i]; ty = T.p[i + 1]; tz = T.p[i + 2]; }
-  const dx = tx - b.x, dy = ty - b.y, dz = tz - b.z, da = wrap(Math.atan2(dx, -dz) - b.yaw), dp = Math.atan2(dy, Math.hypot(dx, dz)); let x = clamp(da * B.gain, -1, 1), y = clamp((dp > 0 ? dp / CFG.up : dp / CFG.down) * 1.05, -1, 1);
-  for (const p of G.haz) { if (Math.abs(p.x - b.x) > 60 || Math.abs(p.z - b.z) > 60) continue; const q = hazard(p, G.t + 0.7); for (const c of q.body) { const X = b.x + b.dir[0] * b.v * 0.7, Y = b.y + b.dir[1] * b.v * 0.7, Z = b.z + b.dir[2] * b.v * 0.7, d = bodyDist(c, X, Y, Z); if (d < 4.5 && B.gain > 1.8) { const s = (p.x - b.x) * Math.cos(b.yaw) + (p.z - b.z) * Math.sin(b.yaw); x = clamp(x + (s > 0 ? -0.8 : 0.8), -1, 1); break; } } }
-  S.q.push([x, y]); const n = Math.max(1, Math.round(B.lag / dt)); while (S.q.length > n) S.q.shift(); const [qx, qy] = S.q[0]; return { x: clamp(qx + S.nx * B.err, -1, 1), y: clamp(qy + S.ny * B.err * 0.7, -1, 1), boost: B.boost > 0 && b.fuel > (b.boost ? 4 : 100 - 90 * B.boost) && Math.abs(da) < 0.35 && straight(T, b.ti, 20) < 0.42, hold: true };
+  if (B.none) return { hold: false }; const S = G.bot || (G.bot = { rng: mulberry32(G.day.id * 97 + 5), t: 0.3, go: null }), b = G.b, T = G.trail, R = S.rng, out = { hold: true, touch: true, turbo: false };
+  if (T && !B.rnd && B.turbo && !b.boost) out.turbo = b.ch >= B.turbo && Math.abs(b.da) < 0.35 && straight(T, b.ti, 20) < 0.42;
+  const q = S.go; if (q) { const was = Math.max(0, q.t); q.t += dt; const k = (Math.min(q.sec, Math.max(0, q.t)) - was) / q.sec; out.dy = q.dy * k; out.dp = q.dp * k; if (q.t >= q.sec) { S.go = null; S.t = B.every ? B.every * (0.6 + 0.8 * R()) : 0.2 + 0.4 * R(); } if (B.rnd) out.turbo = q.t >= q.sec && q.dy > 0.6; return out; }
+  if ((S.t -= dt) > 0) return out; if (B.rnd) { S.go = { t: 0, sec: 0.2, dy: (R() * 2 - 1) * 1.1, dp: (R() * 2 - 1) * 0.5 }; return out; } if (!T) return out;
+  let tx, ty, tz; const h = G.hat && G.hat.t > 0.4 && B.err < 0.4 ? G.hat : null; if (h) { tx = h.x; ty = h.y; tz = h.z; } else { const i = Math.min(T.n - 1, b.ti + Math.round(b.v * B.look / GAP)) * 3; tx = T.p[i]; ty = T.p[i + 1]; tz = T.p[i + 2]; }
+  const dx = tx - b.x, dy = ty - b.y, dz = tz - b.z; let da = wrap(Math.atan2(dx, -dz) - b.yaw), dp = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.7, 0.7) - b.p, act = Math.abs(da) > B.dead || Math.abs(dp) > B.dead * 1.4;
+  if (B.err < 0.4) for (const p of G.haz) { if (Math.abs(p.x - b.x) > 70 || Math.abs(p.z - b.z) > 70) continue; const X = b.x + b.dir[0] * b.v * 0.8, Y = b.y + b.dir[1] * b.v * 0.8, Z = b.z + b.dir[2] * b.v * 0.8; if (hazard(p, G.t + 0.8).body.some((c) => bodyDist(c, X, Y, Z) < 4.5)) { const s = (p.x - b.x) * Math.cos(b.yaw) + (p.z - b.z) * Math.sin(b.yaw); da = s > 0 ? -0.35 : 0.35; act = true; break; } }
+  if (!act) { S.t = 0.07; return out; } S.go = { t: -B.wait * (0.8 + 0.4 * R()), sec: B.sec, dy: clamp(da, -1.2, 1.2) * (1 + B.err * (R() * 2 - 1)) + B.jit * (R() * 2 - 1), dp: clamp(dp, -0.6, 0.6) * (1 + B.err * (R() * 2 - 1)) + B.jit * (R() * 2 - 1) }; return out;
 }
 function playShift(day, bot, o) { const G = newShift(day, o), B = BOTS[bot], dt = 1 / 60, log = []; G.log = log; let guard = 0; while (!G.over && guard++ < 60 * 420) { advance(G, botInput(G, B, dt), dt); if (o && o.on) for (const e of G.ev) o.on(e, G); G.ev.length = 0; } return G; }

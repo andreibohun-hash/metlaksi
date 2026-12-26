@@ -88,10 +88,10 @@ const WHOS = { mail: ['Посылки', 'Parcels'] }; // остальные им
 const whoName = (k) => (k === 'mail' ? T_(WHOS.mail) : tr(GUESTS[k].name, GUESTS[k].en));
 
 const NEWS = { // что нового в смене: портрет, заголовок, как с этим летать
-  1: [['stud', ['Студентка', 'Student'], ['Просто довезите. Монеты на тропе заряжают ускорение.', 'Just get her there. Coins on the trail charge your boost.']], ['gran', ['Бабушка Агафья', 'Granny Agatha'], ['Обожает лихачить: летайте впритирку и под арками.', 'Loves daring: fly close to walls and under arches.']]],
+  1: [['stud', ['Студентка', 'Student'], ['Просто довезите. Монеты на тропе копят турбо.', 'Just get her there. Coins on the trail charge your turbo.']], ['gran', ['Бабушка Агафья', 'Granny Agatha'], ['Обожает лихачить: летайте впритирку и под арками.', 'Loves daring: fly close to walls and under arches.']]],
   2: [['mail', ['Совы бастуют', 'Owls on strike'], ['Посылки разносите вы. Пролетите рядом с ящиком на шаре, и посылка прыгнет туда сама.', 'You deliver now. Fly past a balloon mailbox and the parcel hops in.']], ['prof', ['Профессор Бородун', 'Professor Beardwell'], ['Если сдует шляпу, догоните её.', 'If his hat blows off, chase it.']]],
   3: [['troll', ['Тролль Гоша', 'Gosha the Troll'], ['Тяжёлый и поворачивает неохотно. Зато с ним метла ломает преграды.', 'Heavy and slow to turn, but the broom smashes obstacles.']]],
-  4: [['gob', ['Гоблин Скрипуч', 'Creak the Goblin'], ['Платит щедро, ждать не умеет. Держите ускорение.', 'Pays well, hates waiting. Keep boosting.']]],
+  4: [['gob', ['Гоблин Скрипуч', 'Creak the Goblin'], ['Платит щедро, ждать не умеет. Берегите для него турбо.', 'Pays well, hates waiting. Save your turbo.']]],
   5: [['mer', ['Русалка Мила', 'Mila the Mermaid'], ['На резких поворотах кадка плещется. Пройдите низко над озером, и вода вернётся.', 'Sharp turns spill the tub. Skim the lake to refill it.']]],
   6: [['drag', ['Дракончик Уголёк', 'Ember the Dragon'], ['Чихает огнём: метлу бросает вперёд, преграды — в щепки.', 'Sneezes fire: the broom leaps and obstacles burst.']]],
   0: [['gran', ['Без часов', 'No clock'], ['Все пассажиры, вся долина, никакой спешки.', 'All guests, the whole valley, no rush.']]],
