@@ -3,7 +3,7 @@
    порожняком — только туба и щипок. Пассажиры говорят тарабарщиной: слоги из двух формант, у каждого своя высота и манера. */
 
 const SND = (() => {
-  let C = null, master, sfx, mus, rev, white, brown, wind, hiss, crowd, muted = false, musicOn = true, mode = '', bar = 0, nextT = 0, heat = 0, band = 1, duck = 1, talkT = 0; const S = {}, rng = mulberry32(1917), R = (a, b) => a + (b - a) * rng();
+  let C = null, master, sfx, mus, rev, white, brown, wind, hiss, crowd, muted = false, musicOn = true, mode = '', bar = 0, nextT = 0, heat = 0, band = 1, duck = 1, talkT = 0, chain = 0; const S = {}, rng = mulberry32(1917), R = (a, b) => a + (b - a) * rng();
   const now = () => C.currentTime, G = (v, to) => { const g = C.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
   const F = (type, f, q, to) => { const n = C.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q || 0.7; if (to) n.connect(to); return n; };
   const pan = (x, to) => { if (!C.createStereoPanner) return to; const p = C.createStereoPanner(); p.pan.value = clamp(x, -1, 1); p.connect(to); return p; };
@@ -11,7 +11,7 @@ const SND = (() => {
   const env = (g, t, v, a, d) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(v, 0.0002), t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); };
   function noise(t, d, v, type, f0, f1, q, to, buf, a) { const s = C.createBufferSource(), g = G(0, to), f = F(type, f0, q, g); s.buffer = buf || white; s.loop = true; s.connect(f); f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + (a || 0.004) + d); env(g, t, v, a || 0.004, d); s.start(t, rng() * 1.5); s.stop(t + (a || 0.004) + d + 0.05); }
   function tone(t, d, v, type, f0, f1, to, a) { const o = C.createOscillator(), g = G(0, to); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(12, f1 || f0), t + (a || 0.004) + d); env(g, t, v, a || 0.004, d); o.connect(g); o.start(t); o.stop(t + (a || 0.004) + d + 0.05); return o; }
-  const bell = (t, f, v, to, d) => { tone(t, d || 1.1, v, 'sine', f, f, to); tone(t, (d || 1.1) * 0.5, v * 0.35, 'sine', f * 3.01, f * 3, to); tone(t, (d || 1.1) * 0.22, v * 0.16, 'sine', f * 6.2, f * 6.2, to); };
+  const bell = (t, f, v, to, d) => { tone(t, d || 1.1, v, 'sine', f, f, to); tone(t, (d || 1.1) * 0.5, v * 0.35, 'sine', f * 3.01, f * 3, to); if (f < 2400) tone(t, (d || 1.1) * 0.22, v * 0.16, 'sine', f * 6.2, f * 6.2, to); };
   const hz = (n) => 440 * Math.pow(2, (n - 69) / 12);
   /* Тема: ch — [бас, бас второй доли, три ноты аккорда]; m — [нота MIDI, длина в долях], 0 — пауза */
   const DM = [38, 45, 62, 65, 69], GM = [43, 38, 62, 67, 70], A7 = [45, 40, 61, 64, 67], E7 = [40, 47, 62, 68, 71], F_ = [41, 48, 60, 65, 69], C7 = [48, 43, 60, 64, 70], BB = [46, 41, 62, 65, 70];
@@ -72,13 +72,14 @@ const SND = (() => {
   S.play = (k, a, x) => {
     if (!C || muted || C.state !== 'running') return; const t = now(); x = x || 0;
     if (k === 'tap') { tone(t, 0.05, 0.16, 'triangle', 900, 700, out(0, 0.1)); noise(t, 0.02, 0.10, 'bandpass', 2600, 2000, 2, out()); }
-    else if (k === 'coin') { const o = out(0, 0.15), f = 1175 * Math.pow(2, scale[Math.min(11, a)] / 12); tone(t, 0.06, 0.07, 'square', f, f, F('lowpass', 5200, 0.7, o)); tone(t + 0.045, 0.20, 0.08, 'triangle', f * 1.5, f * 1.5, o); if (x > 1) for (let i = 0; i < 4; i++) bell(t + 0.05 * i, f * [1, 1.25, 1.5, 2][i], 0.07, o, 0.7); }
+    else if (k === 'coin') { const o = out(0, 0.15), f = 988 * Math.pow(2, (a < 8 ? scale[a] : [7, 12, 9][chain = (chain + 1) % 3]) / 12); // длинная серия не лезет в писк: наверху переливаются три ноты
+      tone(t, 0.06, 0.07, 'square', f, f, F('lowpass', 5200, 0.7, o)); tone(t + 0.045, 0.20, 0.08, 'triangle', f * 1.5, f * 1.5, o); if (x > 1) for (let i = 0; i < 4; i++) bell(t + 0.05 * i, f * [0.5, 0.75, 1, 1.5][i], 0.08, o, 0.7); }
     else if (k === 'bell') { const o = out(0, 0.35); for (let i = 0; i < 2; i++) { bell(t + i * 0.13, 1760 + a * 60, 0.20, o, 0.9); noise(t + i * 0.13, 0.012, 0.2, 'highpass', 5000, 6000, 1, o); } noise(t + 0.05, 0.5, 0.35, 'bandpass', 500, 1700, 1, o, white, 0.2); } // звонок портье и свист прыжка
     else if (k === 'horn') { const o = out(0, 0.25), beep = (at, d) => { const f = F('bandpass', 950, 1.1, o); for (const n of [349, 440]) { const w = tone(at, d, 0.30, 'sawtooth', n, n, f, 0.012); w.detune.setValueAtTime(-60, at); w.detune.linearRampToValueAtTime(0, at + 0.03); } noise(at, d, 0.05, 'bandpass', 900, 850, 2, o); }; beep(t, 0.09); beep(t + 0.15, 0.17); } // клаксон: би-бип
     else if (k === 'cash') { const o = out(0, 0.35); noise(t, 0.05, 0.4, 'bandpass', 3200, 2400, 1.5, o); noise(t + 0.07, 0.05, 0.4, 'bandpass', 2600, 2000, 1.5, o); for (const f of [2093, 2637, 3136]) bell(t + 0.15, f, 0.11, o, 1.3); for (let i = 0; i < a; i++) bell(t + 0.32 + i * 0.09, hz(74 + scale[i * 2]), 0.13, o, 0.9); if (a >= 5) for (const n of [62, 66, 69, 74]) horn(t + 0.80, n, 0.55, 0.075, o); }
-    else if (k === 'gate') { const n = 74 + scale[Math.min(11, (a || 0) + 2)], o = out(0, 0.5); [0, 4, 7, 12].forEach((q, i) => bell(t + i * 0.055, hz(n + q), 0.14, o, 0.9)); noise(t, 0.55, 0.5, 'bandpass', 420, 2200, 0.9, o, white, 0.08); }
+    else if (k === 'gate') { const n = 70 + scale[Math.min(5, a || 0)], o = out(0, 0.5); [0, 4, 7, 12].forEach((q, i) => bell(t + i * 0.055, hz(n + q), 0.14, o, 0.9)); noise(t, 0.55, 0.5, 'bandpass', 420, 2200, 0.9, o, white, 0.08); }
     else if (k === 'near') { const o = out(x, 0.2); noise(t, 0.28, 0.5, 'bandpass', 950, 380, 1.2, o, white, 0.04); bell(t + 0.04, hz(79 + scale[Math.min(9, a || 0)]), 0.07, o, 0.5); }
-    else if (k === 'stunt') { const o = out(0, 0.4), n = 76 + scale[Math.min(9, a || 0)]; [0, 5, 9].forEach((q, i) => bell(t + i * 0.05, hz(n + q), 0.10, o, 0.6)); }
+    else if (k === 'stunt') { const o = out(0, 0.4), n = 72 + scale[Math.min(7, a || 0)]; [0, 5, 9].forEach((q, i) => bell(t + i * 0.05, hz(n + q), 0.10, o, 0.6)); }
     else if (k === 'hit') { const o = out(x, 0.35, a || 1); noise(t, 0.12, 0.9, 'lowpass', 2600, 300, 0.8, o); tone(t, 0.35, 0.8, 'sine', 150, 42, o); noise(t + 0.03, 0.5, 0.35, 'lowpass', 900, 100, 0.7, o, brown); tone(t + 0.02, 0.4, 0.10, 'triangle', 620, 190, o, 0.01); }
     else if (k === 'smash') { const o = out(0, 0.4, a); noise(t, 0.10, 1, 'bandpass', 1500, 500, 0.8, o); noise(t + 0.03, 0.6, 0.6, 'lowpass', 1400, 120, 0.7, o, brown); for (let i = 0; i < 6; i++) noise(t + 0.04 + rng() * 0.32, 0.03, 0.35, 'bandpass', R(900, 2600), 700, 2.5, o); }
     else if (k === 'scrape') noise(t, 0.16, 0.30, 'bandpass', 2600, 1500, 0.8, out(0, 0.1), white, 0.01); else if (k === 'leaves') noise(t, 0.16, 0.16, 'bandpass', 3400, 2200, 0.6, out(R(-0.4, 0.4), 0.05), white, 0.03);
