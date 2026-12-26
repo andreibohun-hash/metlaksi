@@ -73,9 +73,10 @@ button:focus-visible{outline:2px solid var(--taxi);outline-offset:3px}
 #mark{left:0;top:0;width:0;height:0;display:none}#mark.on{display:block}#mark .p{position:absolute;left:-1.55rem;top:-1.55rem;width:3.1rem;height:3.1rem;border-radius:50%;background:var(--enamel);box-shadow:0 0 0 .16rem var(--taxi),0 .2rem .8rem rgba(0,0,0,.6);display:grid;place-items:center}#mark .p img{width:2.9rem;height:2.9rem}#mark .p svg{width:1.7rem}#mark .a{position:absolute;left:0;top:0;width:0;height:0}#mark .a::after{content:"";position:absolute;left:1.95rem;top:-.6rem;border:.6rem solid transparent;border-left:.85rem solid var(--taxi);border-right:0;filter:drop-shadow(0 0 .3rem #000)}#mark span{position:absolute;left:-4rem;width:8rem;top:1.95rem;text-align:center;font-weight:800;font-size:1.06rem;text-shadow:0 0 .3rem #000,0 .1rem .5rem #000}#mark.in .a,#mark.in .p{display:none}#mark.in span{top:-.6rem;font-size:1.12rem}
 #btnBoost{left:1.15rem;bottom:calc(1.35rem + var(--sab));width:5.5rem;height:5.5rem;pointer-events:auto;border-radius:50%;touch-action:none;transition:transform .1s}#btnBoost.r{left:auto;right:1.15rem}#btnBoost svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}#btnBoost .core{fill:url(#gold);stroke:#17130c;stroke-width:2.5}#btnBoost .up{fill:none;stroke:#17130c;stroke-width:8.5;stroke-linecap:round;stroke-linejoin:round}#btnBoost .trk{fill:none;stroke:rgba(12,13,18,.72);stroke-width:12}#btnBoost .fil{fill:none;stroke:#b98538;stroke-width:8;stroke-dasharray:1 1.2}#btnBoost .fil.full{stroke:#ffd45a}#btnBoost .fil.pop{animation:lit .5s}@keyframes lit{0%{stroke:#fff;stroke-width:17}}#btnBoost.low .core{fill:#7d7057}#btnBoost.on .core{fill:#fff0b8}#btnBoost.dn{transform:scale(.9)}#btnBoost.hint{animation:beat .7s ease-in-out infinite}#btnBoost.go svg{animation:kick .4s cubic-bezier(.2,1.4,.4,1)}@keyframes kick{0%{transform:scale(1.32)}}#btnBoost.no svg{animation:no .3s}
 @keyframes beat{50%{transform:scale(1.07)}}
-#stick{left:0;top:0;width:7.4rem;height:7.4rem;margin:-3.7rem 0 0 -3.7rem;border-radius:50%;border:.14rem solid rgba(251,243,224,.4);background:rgba(12,13,18,.16);opacity:0;transition:opacity .15s}#stick.on{opacity:.5}#stick i{position:absolute;left:50%;top:50%;width:3.1rem;height:3.1rem;margin:-1.55rem;border-radius:50%;background:radial-gradient(circle at 40% 32%,#ffe28a,#f0a91a 60%,#b97410);box-shadow:0 .2rem .6rem rgba(0,0,0,.45)}
-#edge{inset:0;opacity:0;transition:opacity .12s;box-shadow:inset 0 0 4rem .4rem rgba(255,70,30,.7)}#edge.on{opacity:1}
-#tip{left:1.4rem;right:1.4rem;bottom:calc(10.6rem + var(--sab));text-align:center;font-weight:700;font-size:1.26rem;line-height:1.22;text-shadow:0 .08rem .5rem #000,0 0 1.1rem #000,0 0 .2rem #000;transition:opacity .3s}#tip.out{opacity:0}
+#pull{left:0;top:0;width:0;height:0;opacity:0}#pull svg{position:absolute;left:-1.5rem;top:-1.7rem;width:3rem;height:3.4rem;overflow:visible;display:none}#pull.on svg{display:block}#pull path{fill:none;stroke:#fbf3e0;stroke-width:7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 3px #17130c) drop-shadow(0 0 1px #17130c)}#pull.go path{stroke:#ffc83d}#pull.go svg{animation:tug .34s infinite}@keyframes tug{50%{transform:translateX(.35rem)}}
+.mouse #frame.fly{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%2317130c' stroke-width='4.5' opacity='.55'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23ffd45a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%23ffd45a'/%3E%3C/svg%3E") 16 16,crosshair}
+#edge{inset:0;opacity:0;transition:opacity .12s;box-shadow:inset 0 0 4rem .4rem rgba(255,70,30,.7)}#edge.on{opacity:1}#edge.zap{box-shadow:inset 0 0 4.5rem .5rem rgba(150,175,255,.75)}
+#tip{left:1.4rem;right:1.4rem;bottom:calc(7.5rem + var(--sab));text-align:center;font-weight:700;font-size:1.26rem;line-height:1.22;text-shadow:0 .08rem .5rem #000,0 0 1.1rem #000,0 0 .2rem #000;transition:opacity .3s}#tip.out{opacity:0}
 /* итоги смены */
 .big{font:400 2.7rem/1.02 Yeseva,Georgia,serif;text-shadow:0 .15rem 1rem rgba(0,0,0,.8)}
 #results .top{text-align:center;padding-top:.6rem}#results .top .stars{font-size:3rem;margin:.5rem 0 .1rem;gap:.4rem}#results .top .stars i.on{animation:star .5s cubic-bezier(.2,1.6,.4,1) both}#results .top .stars i:nth-child(2){animation-delay:.18s}#results .top .stars i:nth-child(3){animation-delay:.36s}@keyframes star{from{transform:scale(0) rotate(-60deg)}}
@@ -101,18 +102,18 @@ button:focus-visible{outline:2px solid var(--taxi);outline-offset:3px}
 <link rel="preload" href="assets/fonts/YesevaOne-400-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/AlegreyaSans-500-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/AlegreyaSans-700-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<script src="src/core.js?v=c80dd4c2" defer fetchpriority="high"></script>
-<script src="src/gl.js?v=c80dd4c2" defer fetchpriority="high"></script>
-<script src="src/shaders.js?v=c80dd4c2" defer fetchpriority="high"></script>
-<script src="src/world.js?v=c80dd4c2" defer fetchpriority="high"></script>
-<script src="src/post.js?v=c80dd4c2" defer fetchpriority="high"></script>
-<script src="src/rider.js?v=c80dd4c2" defer fetchpriority="high"></script>
-<script src="src/fx.js?v=c80dd4c2" defer fetchpriority="high"></script>
-<script src="src/scene.js?v=c80dd4c2" defer fetchpriority="high"></script>
-<script src="src/audio.js?v=c80dd4c2" defer fetchpriority="high"></script>
-<script src="src/talk.js?v=c80dd4c2" defer fetchpriority="high"></script>
-<script src="src/ui.js?v=c80dd4c2" defer fetchpriority="high"></script>
-<script src="src/main.js?v=c80dd4c2" defer fetchpriority="high"></script>
+<script src="src/core.js?v=ed3a8c29" defer fetchpriority="high"></script>
+<script src="src/gl.js?v=ed3a8c29" defer fetchpriority="high"></script>
+<script src="src/shaders.js?v=ed3a8c29" defer fetchpriority="high"></script>
+<script src="src/world.js?v=ed3a8c29" defer fetchpriority="high"></script>
+<script src="src/post.js?v=ed3a8c29" defer fetchpriority="high"></script>
+<script src="src/rider.js?v=ed3a8c29" defer fetchpriority="high"></script>
+<script src="src/fx.js?v=ed3a8c29" defer fetchpriority="high"></script>
+<script src="src/scene.js?v=ed3a8c29" defer fetchpriority="high"></script>
+<script src="src/audio.js?v=ed3a8c29" defer fetchpriority="high"></script>
+<script src="src/talk.js?v=ed3a8c29" defer fetchpriority="high"></script>
+<script src="src/ui.js?v=ed3a8c29" defer fetchpriority="high"></script>
+<script src="src/main.js?v=ed3a8c29" defer fetchpriority="high"></script>
 <script>
 /* Ассеты титула качаются вместе со страницей, не дожидаясь кода (src/gl.js забирает их из EARLY), но уступают дорогу скриптам. GOT — байты для полосы загрузки; all сверяет test.mjs */
 const EARLY = {}, GOT = { now: 0, all: 12500000, on: null };
@@ -121,7 +122,7 @@ const EARLY = {}, GOT = { now: 0, all: 12500000, on: null };
   for (const u of ('world/world.json world/sdf.json world/marks.json tex/tex.json kit/kit.json tree/tree.json sky/sky.json models/models.json models/guests.json world/near.bin.gz world/far.bin.gz world/sdf.bin.gz world/forest.bin.gz world/macro.webp world/macro_far.webp sky/r1.jpg '
     + 'castle bridge viaduct abbey arena village inn mill observ bank station nursery farm post train sails ring1 ring2 hut stop'.replace(/\w+/g, 'kit/$&.bin.gz') + ' ' + 'arena village inn station'.replace(/\w+/g, 'kit/$&_crowd.bin') + ' ' + 'imp_c imp_d bough_c bough_d'.replace(/\w+/g, 'tree/$&.webp') + ' '
     + `rider_${mine} gran`.replace(/\w+/g, 'models/$&.bin.gz models/$&.webp models/$&_nrm.webp') + ' ' + 'stud gran prof gob troll mer drag mail'.replace(/\w+/g, 'ui/p_$&.webp') + ' '
-    + '0 1 2 3 4 5 6 7'.replace(/\d/g, 'tex256/land_$&_c.webp tex256/land_$&_n.jpg') + ' ' + '0 1 2 3 4 5 6 7 8 9'.replace(/\d/g, 'tex256/kit_$&_c.webp tex256/kit_$&_n.jpg') + ' fx/noise.webp fx/water1.jpg fx/water2.jpg fx/crowd.webp fx/crowd_a.webp fx/puff.webp').split(' ')) EARLY['assets/' + u] = fetch('assets/' + u, { priority: 'low' }).then(count).catch(() => null);
+    + '0 1 2 3 4 5 6 7'.replace(/\d/g, 'tex256/land_$&_c.webp tex256/land_$&_n.jpg') + ' ' + '0 1 2 3 4 5 6 7 8 9'.replace(/\d/g, 'tex256/kit_$&_c.webp tex256/kit_$&_n.jpg') + ' fx/noise.webp fx/water1.jpg fx/water2.jpg fx/crowd.webp fx/crowd_a.webp fx/puff.webp fx/storm.webp').split(' ')) EARLY['assets/' + u] = fetch('assets/' + u, { priority: 'low' }).then(count).catch(() => null);
 }
 </script>
 </head>
@@ -137,7 +138,7 @@ const EARLY = {}, GOT = { now: 0, all: 12500000, on: null };
   <section class="scr" id="title"></section>
   <section class="scr" id="intro"></section>
   <section class="scr" id="ride">
-    <div id="edge"></div><div id="stick"><i></i></div>
+    <div id="edge"></div><div id="pull"><svg viewBox="0 0 48 54"><path d="M10 10L27 27L10 44M26 10L43 27L26 44"/></svg></div>
     <div id="mark"><div class="a"></div><div class="p"></div><span></span></div>
     <div id="meter"><div class="n"><i class="coin"></i><span>0</span></div><div class="g"><span class="stars"><i></i><i></i><i></i></span><u><i></i></u></div></div>
     <div id="clock"><span></span><em></em></div>

@@ -10,32 +10,44 @@ const CFG = {
   slope: 13,           // прибавка скорости в пике и потеря в подъёме, м/с
   accUp: 1.15,         // как быстро набирается скорость, 1/с
   accDn: 0.75,         // как быстро теряется лишняя скорость, 1/с
-  // управление: палец сразу меняет, куда метла хочет лететь, она догоняет его за сотую долю секунды
-  aimK: 15,            // как быстро метла догоняет палец, 1/с
-  aimMax: 1.5,         // больше этого поворота про запас не копится, рад
-  turn: 3.0,           // предельный поворот, рад/с
-  up: 0.78,            // крутизна подъёма, рад
-  down: 0.86,          // крутизна пике, рад
-  level: 0.7,          // как нос выравнивается сам, пока палец лежит на экране, 1/с
-  levelOff: 2.4,       // то же, когда палец убран, 1/с
+  // управление: палец двигает саму метлу, у края своего хода — поворачивает; на тропе остальное делает она
+  side: 4.6,           // на сколько палец сдвигает метлу вбок, м
+  lift: 3.4,           // то же вверх и вниз, м
+  alone: 0.4,          // без помощи тропы сдвиг меньше: главное там — поворот, доля
+  rim: 0.74,           // насколько дальше края коридора можно тянуть: в этой полосе метла поворачивает, доля полуширины
+  free: 0.17,          // вдали от тропы поворот начинается уже с этого отклонения, доля полуширины
+  quick: 30,           // как быстро метла догоняет палец, 1/с
+  fling: 42,           // быстрее этого вбок не прыгает, м/с
+  home: 1.3,           // палец убран: метла ещё полсекунды держит место, потом с этой быстротой сползает на середину тропы, 1/с
+  turn: 2.7,           // поворот, когда палец у самого края, рад/с
+  up: 0.78,            // крутизна подъёма у края, рад
+  down: 0.86,          // крутизна пике у края, рад
+  nose: 13,            // как быстро нос слушается руки, 1/с
   selfLag: 5.2,        // как плавно метла сама поднимает и опускает нос: тропа, склон, кроны, 1/с
   body: 0.95,          // радиус метлы с седоками, м
   guard: 2.3,          // ниже этой высоты метла выравнивается сама, м
   roof: 330,           // потолок над долиной, м
   edge: 1820,          // от центра долины; дальше метлу мягко разворачивает, м
-  // помощь на тропе
-  aid: 0.85,           // с какой силой тропа ведёт метлу, когда рука отдыхает
-  aidR: 30,            // на каком удалении от тропы помощь ещё чувствуется, м
-  rest0: 0.12,         // через сколько секунд покоя пальца помощь начинает входить
-  rest1: 0.55,         // и когда входит целиком
-  mine: 1.3,           // после маха прочь от тропы помощь молчит, с
-  look: 0.50,          // на сколько секунд вперёд смотрит помощь
+  // тропа ведёт
+  look: 0.13,          // на сколько секунд вперёд метла смотрит на изгиб тропы
+  hug: 2.4,            // как быстро возвращается на тропу, если сдвинулась, 1/с
+  keen: 6.0,           // как быстро доворачивает нос по тропе, 1/с
+  lean: 0.80,          // на крутом изгибе сбрасывает ход так, чтобы хватило этой доли поворота
+  aidR: 75,            // до этого расстояния метла сама возвращается к тропе, если рука не против, м
+  letGo: 0.28,         // сколько держать палец у края, чтобы тропа отпустила, с
+  soft: 2.5,           // ближе этого до стены или столба метлу мягко отжимает вбок, м
+  softV: 17,           // и с какой скоростью, м/с
+  doze: 0.36,          // рука замерла, а тропа ведёт: метла задрёмывает и сбавляет эту долю скорости
+  dozeT: 4.0,          // через сколько секунд начинает; за следующие три сбавляет полностью
+  mine: 1.4,           // свернул с тропы нарочно — она молчит столько секунд
   goalR: 85,           // ближе этого до кольца цели метла притормаживает, если смотрит мимо, м
   goalSlow: 0.46,      // какую долю скорости сбрасывает у кольца, если смотрит совсем мимо; на крутом изгибе тропы — две трети от этого
   goalTurn: 2.3,       // и с какой скоростью сама доворачивает к нему, пока рука отдыхает, рад/с
   back: 0.8,           // тропа осталась за спиной дольше этого — прокладываем новую с нынешнего курса, с
+  stray: 12,           // свернул и отлетел дальше этого — тоже новая, м
   dodge: 3.6,          // как сильно метла сама уводит от стены по курсу, рад/с
   dodgeD: 4.2,         // с какого зазора начинает уводить, м
+  dodgeH: 2.3,         // то же, когда метлу двигает рука: впритирку можно
   dodgeT: 0.44,        // на сколько секунд вперёд ищет стену
   dodgeFar: 0.9,       // насколько верит дальнему взгляду (в полтора раза дальше)
   brake: 0.28,         // какую долю скорости сбрасывает перед препятствием по курсу
@@ -45,18 +57,27 @@ const CFG = {
   turboT: 2.0,         // сколько длится рывок, с
   turboKick: 9,        // толчок скорости в миг нажатия, м/с
   turboTwin: 0.35,     // второе нажатие раньше этого — случайное, заряд не тратит, с
-  chIdle: 0.065,       // заряд копится сам, зарядов в секунду
-  chCoin: 0.032,       // за монету
-  chStunt: 0.24,       // за трюк
-  chMail: 0.15,        // за посылку
+  chIdle: 0.055,       // заряд копится сам, зарядов в секунду
+  chCoin: 0.008,       // за монету
+  chStunt: 0.10,       // за трюк
+  chMail: 0.12,        // за посылку
   // удары
   hitV: 11.5,          // удар поперёк стены сильнее этой скорости (на крейсерской; быстрее — порог выше) — столкновение, иначе скользим, м/с
   hitKeep: 0.52,       // сколько скорости остаётся после удара
   safe: 1.8,           // после удара второй подряд не засчитывается, с
   // монеты тропы
   coinGap: 11,         // шаг монет, м
-  coinR: 4.2,          // с какого расстояния монета тянется к метле, м
+  coinR: 2.5,          // с какого расстояния монета тянется к метле, м
+  coinUp: 0.3,         // прибавка к этому за уровень колец, м
+  waveX: 3.7,          // как далеко змейка монет уходит вбок от тропы, м
+  waveY: 2.3,          // и вверх-вниз, м
   coinGap0: 17,        // шаг серебристых монет на пути к клиенту, м
+  // тучки на тропе: тропа ведёт сама, а увернуться — дело руки
+  cloudR: 1.75,        // радиус тучки, м
+  cloudHit: 0.85,      // насколько тучка обиднее для пассажира, чем удар о столб: доля
+  cloudV: 0.80,        // сколько скорости остаётся
+  cloudNear: 3.4,      // прошёл ближе этого от середины тучки и не задел — трюк, м
+  cloudWide: 3.5,      // на сколько змейка монет обходит тучку, м
   // трюки
   nearD: 3.3,          // «впритирку»: ближе этого до стены, м
   combo: 3.4,          // сколько живёт серия без трюков и монет, с
@@ -400,12 +421,12 @@ const GUESTS = {
   drag: { name: 'Дракончик Уголёк', en: 'Ember the Dragon', k: 1.4, mood: 74, hit: 0.7, w: 1, par: 1.25 },     // чихает огнём: метлу бросает вперёд
 };
 const DAYS = [
-  { id: 1, look: 'r3', name: 'Первый день', time: 135, goal: [600, 1400, 2200], start: 'yard', yaw: 2.75, who: [['stud', 5], ['gran', 3]], mail: 0, script: [['stud', 'yard', 'inn'], ['gran', 'pier', 'square']], move: { tentacle: 0.5 } },
-  { id: 2, look: 'r1', name: 'Совы бастуют', time: 150, goal: [700, 1500, 2500], start: 'post', yaw: 0.2, who: [['stud', 3], ['gran', 3], ['prof', 4]], mail: 0.5, script: [['mail', 'post', 'bridge'], ['prof']], move: { tentacle: 1 } },
-  { id: 3, look: 'r2', name: 'Туман и тролли', time: 160, goal: [1000, 2400, 3800], start: 'mill', yaw: 1.57, who: [['stud', 2], ['gran', 2], ['prof', 2], ['troll', 5]], mail: 0.3, script: [['troll', 'mill', 'yard']], move: { tentacle: 1, fall: 1 } },
-  { id: 4, look: 'r4', name: 'Ночная смена', time: 165, goal: [1000, 2500, 4100], start: 'bank', yaw: 3.14, who: [['stud', 1], ['gran', 2], ['prof', 2], ['troll', 2], ['gob', 5]], mail: 0.3, script: [['gob', 'bank', 'station']], move: { tentacle: 1, fall: 1, ghost: 1 } },
-  { id: 5, look: 'r5', name: 'Гроза', time: 170, goal: [1000, 2800, 5700], start: 'farm', yaw: 1.05, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 5]], mail: 0.3, script: [['mer', 'farm', 'pier']], move: { tentacle: 1, fall: 1, spout: 1 } },
-  { id: 6, look: 'r6', name: 'Драконий рассвет', time: 180, goal: [1100, 3000, 5700], start: 'nursery', yaw: 0, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 2], ['drag', 5]], mail: 0.25, script: [['drag', 'nursery', 'station']], move: { tentacle: 1, fall: 1, jet: 1 } },
+  { id: 1, look: 'r3', name: 'Первый день', time: 135, goal: [850, 1700, 2500], start: 'yard', yaw: 2.75, who: [['stud', 5], ['gran', 3]], mail: 0, script: [['stud', 'yard', 'inn'], ['gran', 'pier', 'square']], move: { tentacle: 0.5 } },
+  { id: 2, look: 'r1', name: 'Совы бастуют', time: 150, goal: [1000, 2000, 3000], start: 'post', yaw: 0.2, who: [['stud', 3], ['gran', 3], ['prof', 4]], mail: 0.5, script: [['mail', 'post', 'bridge'], ['prof']], move: { tentacle: 1 } },
+  { id: 3, look: 'r2', name: 'Туман и тролли', time: 160, goal: [1250, 2600, 3900], start: 'mill', yaw: 1.57, who: [['stud', 2], ['gran', 2], ['prof', 2], ['troll', 5]], mail: 0.3, script: [['troll', 'mill', 'yard']], move: { tentacle: 1, fall: 1 } },
+  { id: 4, look: 'r4', name: 'Ночная смена', time: 165, goal: [1300, 3000, 4500], start: 'bank', yaw: 3.14, who: [['stud', 1], ['gran', 2], ['prof', 2], ['troll', 2], ['gob', 5]], mail: 0.3, script: [['gob', 'bank', 'station']], move: { tentacle: 1, fall: 1, ghost: 1 } },
+  { id: 5, look: 'r5', name: 'Гроза', time: 170, goal: [1600, 3400, 5300], start: 'farm', yaw: 1.05, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 5]], mail: 0.3, script: [['mer', 'farm', 'pier']], move: { tentacle: 1, fall: 1, spout: 1 } },
+  { id: 6, look: 'r6', name: 'Драконий рассвет', time: 180, goal: [2000, 3900, 5900], start: 'nursery', yaw: 0, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 2], ['drag', 5]], mail: 0.25, script: [['drag', 'nursery', 'station']], move: { tentacle: 1, fall: 1, jet: 1 } },
 ];
 const FREE = { id: 0, look: 'r3', name: 'Вольный полёт', time: 1e9, goal: [0, 0, 0], start: 'yard', yaw: 2.75, who: Object.keys(GUESTS).map((k) => [k, 2]), mail: 0.3, script: [], move: { tentacle: 1, fall: 1, jet: 1 } };
 
@@ -414,7 +435,7 @@ function newShift(day, o) {
   buildCity(); o = o || {}; const T = day === 0 ? FREE : DAYS[clamp(day, 1, DAYS.length) - 1], rng = mulberry32((o.seed || 1) * 7919 + T.id * 131), up = (o.up || [0, 0, 0, 0, 0]).slice(), s = CITY.stops[o.start || T.start], back = dirOf(T.yaw, 0);
   const x = s.ring[0] - back[0] * (o.back || 130), z = s.ring[2] - back[2] * (o.back || 130); let y = s.ring[1] + 16; for (let k = 0; k < 30 && (wallAt(x, y, z) < 7 || y < floorAt(x, z) + 14); k++) y += 5;
   const G = { day: T, rng, up, look: o.look || T.look, t: 0, left: T.time, cash: 0, rides: [], over: false, ev: [], ev2: null, slow: 1, job: null, clients: [], trail: null, hat: null, seq: 0, gone: new Map(), combo: 0, comboT: 0, best: 0, seen: {}, coins: 0, hits: 0, stunts: 0, acc: 0, freeT: 0, idle: 0,
-    b: { x, y, z, yaw: T.yaw, p: -0.04, v: CFG.cruise, w: 0, ay: 0, ap: 0, pf: 0, pe: 0, da: 0, idle: 9, idleP: 9, mine: 0, ch: CFG.turbo, dash: 0, dashT: 0, boost: false, safe: 0, near: 0, nearT: 0, skim: 0, scrape: 0, leaf: 0, wood: 0, dive: 0, dir: back, lost: 0, ti: 0 }, haz: CITY.props.filter((p) => MOVING[p.k] && (T.move[p.k] || 0) > ((p.seed * 17.3) % 1)) };
+    b: { x, y, z, yaw: T.yaw, p: -0.04, v: CFG.cruise, w: 0, pf: 0, pe: 0, da: 0, s: 0, led: 1, push: 0, own: 0, hw: 0, touch: false, hx: 0, hy: 0, ox: 0, oy: 0, vs: 0, vu: 0, away: 0, mine: 0, turned: 0, ch: CFG.turbo, dash: 0, dashT: 0, boost: false, safe: 0, near: 0, nearT: 0, skim: 0, scrape: 0, leaf: 0, wood: 0, dive: 0, dir: back, lost: 0, ti: 0 }, haz: CITY.props.filter((p) => MOVING[p.k] && (T.move[p.k] || 0) > ((p.seed * 17.3) % 1)) };
   G.script = (o.script || T.script).slice(); fillClients(G); aim(G); return G;
 }
 const emit = (G, t, o) => G.ev.push({ t, ...o });
@@ -446,12 +467,32 @@ function weave(T, drops) {
   for (const q of drops) { if (q.done || !q.m.air) continue; const m = q.m.p; let bi = 0, bd = 1e9; P.forEach((p, i) => { const d = Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2]); if (d < bd) { bd = d; bi = i; } }); if (bd > 28 || bi < 9) continue; const k = 1 - 4.8 / bd; if (k <= 0) continue; const v = [0, 1, 2].map((c) => (m[c] - P[bi][c]) * k); for (let w = -13; w <= 13; w++) { const p = P[bi + w]; if (!p || bi + w < 3 || bi + w > P.length - 4) continue; const e = 0.5 + 0.5 * Math.cos(w / 14 * Math.PI); for (let c = 0; c < 3; c++) p[c] += v[c] * e; } relax(P, 2, Math.max(3, bi - 14), Math.min(P.length - 4, bi + 14), 0.1); }
   const R = even(P), p = new Float32Array(R.length * 3); R.forEach((q, i) => p.set(q, i * 3)); return { ...T, p, n: R.length, len: (R.length - 1) * GAP };
 }
-/* Куда ведёт тропа: пассажир — к его цели, иначе к ближайшему клиенту */
-function aim(G, id) {
-  const b = G.b; let to = null, kind = 'gold'; if (G.job) to = G.job.to; else { let bd = 1e9; for (const c of G.clients) { const p = CITY.stops[c.stop].ring, dx = p[0] - b.x, dy = p[1] - b.y, dz = p[2] - b.z, d = Math.hypot(dx, dy, dz), k = d * (1.4 - 0.4 * (dx * b.dir[0] + dz * b.dir[2]) / (d || 1)); if (id === c.id || (id === undefined && k < bd)) { bd = k; to = c.stop; G.goal = c.id; } } kind = 'silver'; }
-  if (!to) { G.trail = null; return; } let T = route([b.x, b.y, b.z], b.dir, to); if (G.job) { const j = G.job; if (!j.drops) j.drops = mailFor(j, T); if (j.who === 'mail') T = weave(T, j.drops); for (const q of j.drops) if (!q.done) q.ti = nearest(T, q.m.p).i; } const gap = kind === 'gold' ? CFG.coinGap : CFG.coinGap0; T.kind = kind; T.coins = []; T.i = 0; T.ci = 0;
-  for (let s = kind === 'gold' ? 26 : 34, k = 0; s < T.len - 14; s += gap, k++) { const i = s / GAP | 0, f = s / GAP - i, o = i * 3, q = (c) => T.p[o + c] + (T.p[Math.min(T.n - 1, i + 1) * 3 + c] - T.p[o + c]) * f; T.coins.push({ x: q(0), y: q(1), z: q(2), s, got: 0, v: kind === 'gold' && k % 9 === 8 ? 5 : 1 }); }
-  G.trail = T; b.ti = 0; b.lost = 0; emit(G, 'trail', { kind });
+/* Что разложено на тропе. Тучки стоят поперёк, монеты огибают их змейкой: палец тянется за монетами и заодно уворачивается. Между тучками монеты идут вдоль края, волной, горкой, штопором, а у столбов и скал прижимаются к ним — это «впритирку» */
+const SKY = [0, 190, 150, 130, 115, 105, 95]; // через сколько метров тучка, по сменам; в вольном полёте — 170
+const FORMS = [ // ряд тучек [вбок, вверх] и куда уходят монеты: 1 — туда же, куда отражён ряд
+  { c: [[0, 0]], go: [1, 0] }, { c: [[0, 0], [-3.4, 0.5]], go: [1, 0] }, { c: [[-2.4, 0]], go: [0.8, 0] }, { c: [[0, 0], [-3.4, 0.3], [3.4, -0.3]], go: [0, 1] }, { c: [[0, 0.4], [-3.2, -1.2]], go: [1, 0.3] }, { c: [[-3.9, 0], [3.9, 0]], go: [0, 0] },
+];
+function strew(G, T, gold) {
+  const R = G.rng, gap = gold ? CFG.coinGap : CFG.coinGap0, end = T.len - 14, first = !G.rides.length && G.day.id === 1, L = [], X = CFG.waveX * (first ? 0.75 : 1), Y = CFG.waveY * (first ? 0.75 : 1), wide = SKY[G.day.id] || 170; T.coins = []; T.clouds = [];
+  for (let s = 0, was = -1; s < end;) { const len = 70 + 44 * R(); let k = (R() * 4) | 0; if (k === was) k = (k + 1) % 4; was = k; const sd = R() < 0.5 ? -1 : 1; L.push({ s, f: [() => [sd * X, 0], (t) => [sd * X * Math.cos(t / 96 * TAU), 0], (t) => [sd * X * 0.55, Y * Math.sin(Math.min(1, t / len) * Math.PI)], (t) => [sd * X * 0.9 * Math.cos(t / 104 * TAU), Y * Math.sin(t / 104 * TAU)]][k] }); s += len; }
+  const close = [], turn = (i) => { const a = Math.max(0, i - 4) * 3, b = i * 3, c = Math.min(T.n - 1, i + 4) * 3; return Math.abs(wrap(Math.atan2(T.p[c] - T.p[b], -(T.p[c + 2] - T.p[b + 2])) - Math.atan2(T.p[b] - T.p[a], -(T.p[b + 2] - T.p[a + 2])))); };
+  for (let i = 6; i < T.n - 6; i++) { const o = i * 3, d = propsAt(T.p[o], T.p[o + 1], T.p[o + 2]), q = propHit; if (d < 9 && d > 1.5 && q && 'column spire trunk rock lamp'.includes(q.k)) { const c = close[close.length - 1]; if (!c || c.id !== q.id) close.push({ id: q.id, i, d, x: q.x, z: q.z }); else if (d < c.d) { c.d = d; c.i = i; } } } // мимо каких столбов идёт тропа
+  const at = (s, l, u) => { const p = along(T, s); return [p.x - p.tz * l, p.y + u, p.z + p.tx * l]; }, room = (q, r) => solidAt(q[0], q[1], q[2]) > r && treeAt(q[0], q[1], q[2]).d > 1.1 && q[1] > floorAt(q[0], q[2]) + 2.4, rows = [];
+  for (let s = (first ? 210 : 95) + wide * 0.5 * R(); s < end - 55; s += wide * (0.8 + 0.4 * R())) { const i = Math.round(s / GAP), F = FORMS[(R() * (G.day.id === 1 ? 3 : FORMS.length)) | 0], side = R() < 0.5 ? -1 : 1; if (turn(i) > 0.34 || close.some((c) => Math.abs(c.i - i) < 11) || (gold && G.job && G.job.drops && G.job.drops.some((q) => Math.abs(q.ti - i) < 6))) continue; // на крутом повороте, у столба и у почтового ящика тучек нет
+    const go = [F.go[0] * side * CFG.cloudWide, F.go[1] * CFG.cloudWide * 0.86], C_ = F.c.map(([l, u]) => at(s, l * side, u)); if (!room(at(s, go[0], go[1]), 2.8) || !C_.every((q) => solidAt(q[0], q[1], q[2]) > 2.2)) continue; rows.push({ s, go }); C_.forEach((q, k) => T.clouds.push({ x: q[0], y: q[1], z: q[2], s, r: CFG.cloudR, seed: R(), hit: 0, k })); }
+  for (let s = gold ? 26 : 34, k = 0, n = 0, m = 0; s < end; s += gap, k++) {
+    while (n < L.length - 1 && L[n + 1].s <= s) n++; let [l, u] = L[n].f(s - L[n].s); if (n) { const w = step01(0, 30, s - L[n].s), q = L[n - 1].f(s - L[n - 1].s); l = lerp(q[0], l, w); u = lerp(q[1], u, w); }
+    for (const c of close) { const ds = Math.abs(s - c.i * GAP); if (ds > 20) continue; const p = along(T, s), sd = (c.x - p.x) * -p.tz + (c.z - p.z) * p.tx > 0 ? 1 : -1, w = 0.5 + 0.5 * Math.cos(ds / 20 * Math.PI); l = lerp(l, sd * clamp(c.d - 2.9, -4, 4), w); u *= 1 - w; }
+    while (m < rows.length - 1 && rows[m + 1].s - s < s - rows[m].s) m++; if (rows.length) { const w = step01(44, 13, Math.abs(s - rows[m].s)); l = lerp(l, rows[m].go[0], w); u = lerp(u, rows[m].go[1], w); }
+    const out = clamp(Math.min((end - s) / 60, (s - 10) / 30), 0, 1); l *= out; u *= out; let q = at(s, l, u); for (let i = 0; i < 5 && !room(q, 2.6); i++) { l *= i > 3 ? 0 : 0.62; u *= i > 3 ? 0 : 0.62; q = at(s, l, u); }
+    T.coins.push({ x: q[0], y: q[1], z: q[2], s, l, u, got: 0, v: gold && k % 9 === 8 ? 5 : 1 });
+  }
+}
+/* Куда ведёт тропа: пассажир — к его цели, иначе к ближайшему клиенту. there — только что свернул: важнее, куда смотрит метла */
+function aim(G, id, there) {
+  const b = G.b; let to = null, kind = 'gold'; if (G.job) to = G.job.to; else { let bd = 1e9; for (const c of G.clients) { const p = CITY.stops[c.stop].ring, dx = p[0] - b.x, dy = p[1] - b.y, dz = p[2] - b.z, d = Math.hypot(dx, dy, dz), q = (dx * b.dir[0] + dz * b.dir[2]) / (d || 1), k = d * (there ? 2.2 - 1.2 * q : 1.4 - 0.4 * q); if (id === c.id || (id === undefined && k < bd)) { bd = k; to = c.stop; G.goal = c.id; } } kind = 'silver'; }
+  if (!to) { G.trail = null; return; } let T = route([b.x, b.y, b.z], b.dir, to); if (G.job) { const j = G.job; if (!j.drops) j.drops = mailFor(j, T); if (j.who === 'mail') T = weave(T, j.drops); for (const q of j.drops) if (!q.done) q.ti = nearest(T, q.m.p).i; } T.kind = kind; T.i = 0; T.ci = 0; strew(G, T, kind === 'gold');
+  G.trail = T; b.ti = 0; b.s = 0; b.lost = 0; b.turned = 0; emit(G, 'trail', { kind });
 }
 /* Турбо: нажал — заряд ушёл, метлу толкнуло, рывок длится сам. Нажал ещё раз — рывок продлился вторым зарядом */
 const chargesOf = (up) => CFG.turbo + (up[1] > 2 ? 1 : 0) + (up[1] > 4 ? 1 : 0), turboTime = (up) => CFG.turboT * (1 + 0.06 * up[1]);
@@ -470,40 +511,69 @@ function hurt(G, by, k) { // удар: настроение, серия, ско�
 
 const narrow = (b) => { for (const q of GATES) if (Math.abs(q.p[0] - b.x) < 52 && Math.abs(q.p[2] - b.z) < 52 && Math.abs(q.p[1] - b.y) < 24 && Math.hypot(q.p[0] - b.x, q.p[2] - b.z) < 52) return true; return false; }; // у лихих мест помощь держит крепче
 
-/* Сдвиг пальца: dy — доворот по курсу, dp — по тангажу, в радианах. Помощь сразу замолкает; мах прочь от тропы глушит её надолго. Мах вбок высоту не отбирает: её ведёт тропа, пока палец не пошёл вверх или вниз */
-function drag(G, dy, dp) {
-  const b = G.b, was = Math.abs(wrap(b.da - b.ay)); b.ay = clamp(b.ay + dy, -CFG.aimMax, CFG.aimMax); b.ap = clamp(b.ap + dp, -CFG.down, CFG.up); b.idle = 0; if (Math.abs(dp) > 0.55 * Math.abs(dy)) b.idleP = 0;
-  const now = Math.abs(wrap(b.da - b.ay)); if (now > was && now > 0.26) b.mine = CFG.mine; else if (now < was) b.mine = Math.min(b.mine, 0.3);
+/* ---------- Рука ----------
+   Место метлы поперёк тропы — hx, hy: 0 — середина, ±1 — край коридора. Палец двигает его напрямую: inp.dx, inp.dy — сдвиг за кадр; курсор мыши задаёт сразу: inp.x, inp.y.
+   Дальше края, до 1 + rim, метла поворачивает: чуть нажал — чуть, до упора — круто. Палец убран (touch нет) — метла остаётся, где была, и не спеша сползает на середину.
+   Считается раз в кадр, а не раз в шаг физики: на экране метла едет ровно вместе с пальцем */
+const weightOf = (G) => { const g = G.job && G.job.who !== 'mail' ? GUESTS[G.job.who] : null; return g ? 1 - (1 - g.w) * (1 - 0.1 * G.up[0]) : 1; }, nimble = (G) => (1 + 0.07 * G.up[3]) * weightOf(G);
+function swerve(G, inp, dt) {
+  const b = G.b, M = 1 + CFG.rim, k = 1 - Math.exp(-dt * CFG.quick * nimble(G)), cap = CFG.fling * dt, was = [b.hx, b.hy]; b.touch = !!inp.touch; b.away = b.touch ? 0 : b.away + dt;
+  b.hx = clamp(inp.x === undefined ? b.hx + (inp.dx || 0) : inp.x, -M, M); b.hy = clamp(inp.y === undefined ? b.hy + (inp.dy || 0) : inp.y, -M, M);
+  b.room = inp.hold ? 1 : CFG.alone; b.still = Math.abs(b.hx - was[0]) + Math.abs(b.hy - was[1]) > 0.012 || inp.turbo ? 0 : (b.still || 0) + dt;
+  if (!b.touch) { b.hx = clamp(b.hx, -1, 1); b.hy = clamp(b.hy, -1, 1); const q = Math.exp(-dt * CFG.home * step01(0.5, 1.2, b.away)), r = b.led < 0.5 ? Math.exp(-dt * 14) : 1; b.hx *= q * r; b.hy *= q * r; b.ox *= r; b.oy *= r; } // в чистом небе коридора нет: отпустил — летит прямо, и отсчёт начинается заново
+  let dx = clamp((clamp(b.hx, -1, 1) * CFG.side * b.room - b.ox) * k, -cap, cap), dy = clamp((clamp(b.hy, -1, 1) * CFG.lift * b.room - b.oy) * k, -cap, cap); const [ex, ey] = cushion(G, dt); dx += ex; dy += ey;
+  if (dx || dy) { const m = shove(G, dx, dy); b.ox += m[0]; b.oy += m[1]; dx = m[0]; dy = m[1]; } b.vs = dx / Math.max(dt, 0.004); b.vu = dy / Math.max(dt, 0.004);
 }
+/* Подушка: у стены или столба метлу мягко отжимает вбок, поэтому «впритирку» выходит само, а удар — только в лоб */
+function cushion(G, dt) {
+  const b = G.b, heavy = G.job && G.job.who === 'troll', f = (x, y, z) => Math.min(wallAt(x, y, z), heavy ? 9 : propsAt(x, y, z, G.gone)), c = Math.cos(b.yaw), s = Math.sin(b.yaw); let X = 0, Y = 0;
+  for (const t of [0, 0.10, 0.20, 0.32]) { const L = b.v * t, x = b.x + b.dir[0] * L, y = b.y + b.dir[1] * L, z = b.z + b.dir[2] * L, d = f(x, y, z); if (d >= CFG.soft) continue; const n = solidGrad(x, y, z, f), q = Math.min(1, (CFG.soft - d) / (CFG.soft - CFG.body)) * (1 - t); let sd = n[0] * c + n[2] * s, up = n[1]; if (Math.abs(sd) < 0.3 && Math.abs(up) < 0.3) sd = sd < 0 ? -1 : 1; if (Math.abs(sd * q) > Math.abs(X)) X = sd * q; if (Math.abs(up * q) > Math.abs(Y)) Y = up * q; }
+  const v = CFG.softV * Math.max(1, b.v / CFG.cruise) * dt; return [X * v, Y * v * 0.7];
+}
+/* Сдвинуть метлу рукой: в стену не вдавить, проскользит вдоль */
+function shove(G, dx, dy) {
+  const b = G.b, c = Math.cos(b.yaw), s = Math.sin(b.yaw), heavy = G.job && G.job.who === 'troll', f = (x, y, z) => Math.min(wallAt(x, y, z), heavy ? 9 : propsAt(x, y, z, G.gone)), keep = CFG.body + 0.35; let vx = c * dx, vy = dy, vz = s * dx;
+  const d = f(b.x + vx, b.y + vy, b.z + vz); if (d < keep) { const n = solidGrad(b.x + vx, b.y + vy, b.z + vz, f), vn = vx * n[0] + vy * n[1] + vz * n[2]; if (vn < 0) { const q = vn * Math.min(1, (keep - d) / -vn); vx -= n[0] * q; vy -= n[1] * q; vz -= n[2] * q; } }
+  const low = Math.max(floorAt(b.x + vx, b.z + vz), 0) + 1.7; if (vy < 0 && b.y + vy < low) vy = Math.min(0, Math.max(vy, low - b.y)); b.x += vx; b.y += vy; b.z += vz; return [vx * c + vz * s, vy];
+}
+/* Место на тропе в s метрах от её начала и куда она там идёт */
+const AT = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
+function along(T, s) { const q = clamp(s / GAP, 0, T.n - 1.001), i = q | 0, f = q - i, o = i * 3, p = T.p, a = Math.max(0, i - 1) * 3, c = Math.min(T.n - 1, i + 2) * 3, tx = p[c] - p[a], tz = p[c + 2] - p[a + 2], l = Math.hypot(tx, tz) || 1; AT.x = p[o] + (p[o + 3] - p[o]) * f; AT.y = p[o + 1] + (p[o + 4] - p[o + 1]) * f; AT.z = p[o + 2] + (p[o + 5] - p[o + 2]) * f; AT.tx = tx / l; AT.tz = tz / l; return AT; }
 
 /* Один шаг физики */
 function step(G, inp, dt) {
-  const b = G.b, U = G.up, j = G.job, g = j && j.who !== 'mail' ? GUESTS[j.who] : null, load = g ? 1 - (1 - g.w) * (1 - 0.1 * U[0]) : 1; G.t += dt;
-  const rt = dt / Math.max(0.35, G.slow); // настоящее время: в замедлении метла слушается руки так же быстро
-  b.idle += rt; b.idleP += rt; b.mine = Math.max(0, b.mine - rt); const own = 1 - step01(0, 0.45, b.mine), rest = step01(CFG.rest0, CFG.rest1, b.idle) * own, restP = step01(CFG.rest0, CFG.rest1, b.idleP) * own, T = G.trail; let aw = 0, ap = 0, aidW = 0, aidP = 0, bend = 0;
-  if (T) { // где мы на тропе и куда она зовёт
+  const b = G.b, U = G.up, j = G.job, load = weightOf(G), T = G.trail, hold = inp.hold ? 1 : 0, rt = dt / Math.max(0.35, G.slow), agile = nimble(G), most = CFG.turn * agile; G.t += dt; // rt — настоящее время: в замедлении метла слушается руки так же быстро
+  b.mine = Math.max(0, b.mine - rt); let aw = 0, ap = 0, led = 0, bend = 0;
+  if (T) { // где мы на тропе и какой дугой лететь к точке впереди. Сдвиг рукой тропа уважает: ведёт рядом с собой, а не по оси
     let bi = b.ti, bd = 1e9; for (let i = Math.max(0, b.ti - 4); i < Math.min(T.n, b.ti + 14); i++) { const o = i * 3, d = (T.p[o] - b.x) ** 2 + (T.p[o + 1] - b.y) ** 2 + (T.p[o + 2] - b.z) ** 2; if (d < bd) { bd = d; bi = i; } } b.ti = bi; bd = Math.sqrt(bd); b.off = bd;
-    const tight = narrow(b), li = Math.min(T.n - 1, bi + Math.max(3, Math.round(b.v * CFG.look * (tight ? 0.8 : 1) / GAP))) * 3, dx = T.p[li] - b.x, dy = T.p[li + 1] - b.y, dz = T.p[li + 2] - b.z, dh = Math.hypot(dx, dz), da = wrap(Math.atan2(dx, -dz) - b.yaw); b.da = da; aidP = (inp.hold ? 1 : 0) * (tight ? 1 : CFG.aid) * step01(CFG.aidR, 9, bd) * step01(2.3, 1.3, Math.abs(da)); aidW = aidP * rest; aidP *= restP; bend = step01(0.75, 1.6, Math.abs(da)) * step01(60, 25, bd); aw = clamp(da * 3, -1.5, 1.5) * aidW; ap = Math.atan2(dy, dh || 1);
-    const past = bd > 20 && Math.abs(da) > 1.25; b.lost = bd > 85 || past ? b.lost + dt * (past ? 2.2 / CFG.back : 1) : Math.max(0, b.lost - dt * 2); if (b.lost > 2.2) aim(G, G.job ? undefined : G.goal);
+    const o = bi * 3, i0 = Math.max(0, bi - 1) * 3, i1 = Math.min(T.n - 1, bi + 1) * 3, tx = T.p[i1] - T.p[i0], ty = T.p[i1 + 1] - T.p[i0 + 1], tz = T.p[i1 + 2] - T.p[i0 + 2], ds = clamp(((b.x - T.p[o]) * tx + (b.y - T.p[o + 1]) * ty + (b.z - T.p[o + 2]) * tz) / (Math.hypot(tx, ty, tz) || 1), -GAP, GAP); b.s = bi * GAP + ds;
+    // курс: вдоль тропы там, где метла окажется через look, плюс доворот к ней, если сдвинулась; кривизна тропы сразу идёт в поворот, поэтому углы не срезаются
+    const v = Math.max(20, b.v), sf = b.s + v * CFG.look, ya = (s) => { const q = along(T, s); return Math.atan2(q.tx, -q.tz); }, y0 = ya(sf), y1 = ya(sf - 9), y2 = ya(sf + 9), q = along(T, b.s), ex = (b.x - q.x) * -q.tz + (b.z - q.z) * q.tx - b.ox, slope = Math.atan2(along(T, sf + v * 0.12 + 6).y - along(T, sf + v * 0.12 - 6).y, 12), ey = b.y - along(T, b.s).y - b.oy;
+    const da = wrap(y0 - Math.atan(CFG.hug * ex / v) - b.yaw), k = wrap(y2 - y1) / 18; b.da = da; led = hold * step01(CFG.aidR, CFG.aidR * 0.6, bd) * step01(2.6, 1.6, Math.abs(da)) * (1 - step01(0, 0.4, b.mine));
+    aw = clamp(v * k * step01(26, 7, Math.abs(ex)) + da * CFG.keen, -most, most); ap = slope - Math.atan(CFG.hug * ey / v); { let c = 0; for (let t = 0.12; t < 0.75; t += 0.13) c = Math.max(c, Math.abs(wrap(ya(b.s + v * t + 8) - ya(b.s + v * t - 8))) / 16); bend = clamp(1 - CFG.lean * most / Math.max(1e-4, c * v), 0, 0.6) * led; }
+    const past = bd > 20 && Math.abs(da) > 1.25, busy = b.own > 0.5; b.lost = bd > 85 || past ? b.lost + dt * (past ? 2.2 / CFG.back : 1) * (busy ? 0.35 : 1) : Math.max(0, b.lost - dt * 2); if (busy && b.mine > 0) b.turned = 1;
+    if (b.lost > 2.2) aim(G, undefined, true); else if (b.turned && !b.mine && !busy) { b.turned = 0; if (bd > CFG.stray || Math.abs(da) > 0.6) aim(G, undefined, true); } // свернул нарочно — тропа начинается заново, с нового курса
   }
   // у кольца цели: смотрим мимо — притормозить и довернуть, а не кружить вокруг
-  let miss = 0; if (T && !(j && j.st === 'board')) { const q = CITY.stops[T.dest].ring, dx = q[0] - b.x, dy = q[1] - b.y, dz = q[2] - b.z, dh = Math.hypot(dx, dz), d = Math.hypot(dh, dy); if (d < CFG.goalR) { const da = wrap(Math.atan2(dx, -dz) - b.yaw); miss = step01(CFG.goalR, 50, d) * step01(0.35, 1.1, Math.abs(da)); const near = miss * (inp.hold ? 1 : 0), k = near * rest, kp = near * restP; aw = lerp(aw, clamp(da * 3, -CFG.goalTurn, CFG.goalTurn), k); if (kp > 0) { ap = lerp(ap, Math.atan2(dy, dh || 1), kp); aidP = Math.max(aidP, kp * CFG.aid); } } }
-  miss = Math.max(miss, bend * 0.65); // и на крутом изгибе тропы
-  // увод от стены по курсу: чаще проскочишь впритирку, чем врежешься
-  let dw = 0, dp = 0, slow = 0; { const heavy = j && j.who === 'troll', L = b.v * CFG.dodgeT, f = (x, y, z) => Math.min(wallAt(x, y, z), heavy ? 9 : propsAt(x, y, z, G.gone)), R = [Math.cos(b.yaw), 0, Math.sin(b.yaw)];
-    for (const k of [0.5, 1, 1.5]) { const F = dirOf(b.yaw + b.w * CFG.dodgeT * k * 0.5, b.p), x = b.x + F[0] * L * k, y = b.y + F[1] * L * k, z = b.z + F[2] * L * k, d = f(x, y, z); if (d < CFG.dodgeD) { const n = solidGrad(x, y, z, f), q = Math.min(1.3, (CFG.dodgeD - d) / CFG.dodgeD) * (k > 1 ? CFG.dodgeFar : 1); slow = Math.max(slow, Math.min(1, q)); let sd = n[0] * R[0] + n[2] * R[2], up = n[1]; if (Math.abs(sd) < 0.35 && Math.abs(up) < 0.45) { const a = f(x + R[0] * 7, y, z + R[2] * 7), c = f(x - R[0] * 7, y, z - R[2] * 7), u = f(x, y + 7, z); if (u > a && u > c) up = 1; else sd = a > c ? 1 : -1; } if (Math.abs(sd) * q > Math.abs(dw)) dw = sd * q; if (Math.abs(up) * q > Math.abs(dp)) dp = up * q; }
-      const t = treeAt(x, y, z); if (t.d < 0.8 && t.stem < 3.4) { const sd = t.x * R[0] + t.z * R[2], q = 0.75 * (0.8 - t.d) / 2 * (b.idle < 0.25 ? 0.4 : 1); if (Math.abs(q) > Math.abs(dw)) dw = (sd >= 0 ? 1 : -1) * Math.min(1, q); } } }
-  // поворот: сначала рука, потом помощь; увод от стены уступает руке, если она тянет в другую сторону
-  const agile = (1 + 0.07 * U[3]) * load, most = CFG.turn * agile, pull = clamp(b.ay * CFG.aimK * agile, -most, most); b.ay -= pull * rt; if (pull * dw < 0) dw *= 1 - 0.6 * Math.min(1, Math.abs(pull) / 1.2);
-  b.w += (clamp((pull * rt) / dt + aw + dw * CFG.dodge, -most * 1.4 * rt / dt, most * 1.4 * rt / dt) - b.w) * Math.min(1, rt * 36); b.yaw = wrap(b.yaw + b.w * dt);
+  let miss = 0; if (T && !(j && j.st === 'board')) { const q = CITY.stops[T.dest].ring, dx = q[0] - b.x, dy = q[1] - b.y, dz = q[2] - b.z, dh = Math.hypot(dx, dz), d = Math.hypot(dh, dy); if (d < CFG.goalR) { const da = wrap(Math.atan2(dx, -dz) - b.yaw), near = step01(CFG.goalR, 50, d) * step01(0.35, 1.1, Math.abs(da)); miss = near; if (hold && !b.mine) { aw = lerp(aw, clamp(da * 3, -CFG.goalTurn, CFG.goalTurn), near); ap = lerp(ap, Math.atan2(dy, dh || 1), near); led = Math.max(led, near); } } }
+  b.led += (led - b.led) * Math.min(1, rt * 8);
+  // рука: внутри коридора только сдвигает метлу, за его краем поворачивает и, если подержать, отбирает руль у тропы
+  const M = 1 + CFG.rim, dead = lerp(CFG.free, 1, b.led), ax = b.touch ? Math.abs(b.hx) : 0, ay = b.touch ? Math.abs(b.hy) : 0, press = (a) => { const q = clamp((a - dead) / (M - dead), 0, 1); return q * (0.35 + 0.65 * q); }, hw = Math.sign(b.hx) * press(ax) * most * lerp(1, rt / dt, 0.6), hp = Math.sign(b.hy) * press(ay), ph = hp * (hp > 0 ? CFG.up : CFG.down);
+  b.push = Math.max(ax, ay) > dead ? Math.min(1, b.push + rt / CFG.letGo) : Math.max(0, b.push - rt * 6); const loose = Math.max(1 - b.led, b.push * b.push), over = (a) => step01(dead, dead + 0.7 * (M - dead), a) * loose, kx = over(ax), ky = over(ay), tw = aw * led;
+  b.own = Math.max(kx, ky); b.hw = hw; if (T && hold && ((kx > 0.5 && hw * b.da < 0 && Math.abs(b.da) > 0.4) || (b.own > 0.5 && b.off > CFG.stray))) { if (!b.mine) emit(G, 'loose'); b.mine = CFG.mine; }
+  // увод от стены по курсу: чаще проскочишь впритирку, чем врежешься. Пока метлу двигает рука, он терпеливее
+  const D = lerp(CFG.dodgeD, CFG.dodgeH, step01(0.08, 0.35, Math.max(Math.abs(b.hx), Math.abs(b.hy)))); let dw = 0, dp = 0, slow = 0; { const heavy = j && j.who === 'troll', L = b.v * CFG.dodgeT, f = (x, y, z) => Math.min(wallAt(x, y, z), heavy ? 9 : propsAt(x, y, z, G.gone)), R = [Math.cos(b.yaw), 0, Math.sin(b.yaw)];
+    for (const k of [0.5, 1, 1.5]) { const F = dirOf(b.yaw + b.w * CFG.dodgeT * k * 0.5, b.p), x = b.x + F[0] * L * k, y = b.y + F[1] * L * k, z = b.z + F[2] * L * k, d = f(x, y, z); if (d < D) { const n = solidGrad(x, y, z, f), q = Math.min(1.3, (D - d) / D) * (k > 1 ? CFG.dodgeFar : 1); slow = Math.max(slow, Math.min(1, q)); let sd = n[0] * R[0] + n[2] * R[2], up = n[1]; if (Math.abs(sd) < 0.35 && Math.abs(up) < 0.45) { const a = f(x + R[0] * 7, y, z + R[2] * 7), c = f(x - R[0] * 7, y, z - R[2] * 7), u = f(x, y + 7, z); if (u > a && u > c) up = 1; else sd = a > c ? 1 : -1; } if (Math.abs(sd) * q > Math.abs(dw)) dw = sd * q; if (Math.abs(up) * q > Math.abs(dp)) dp = up * q; }
+      const t = treeAt(x, y, z); if (t.d < 0.8 && t.stem < 3.4) { const sd = t.x * R[0] + t.z * R[2], q = 0.75 * (0.8 - t.d) / 2; if (Math.abs(q) > Math.abs(dw)) dw = (sd >= 0 ? 1 : -1) * Math.min(1, q); } } }
+  if (hw * dw < 0) dw *= 1 - 0.6 * Math.min(1, Math.abs(hw) / 1.2);
+  const w = hw * tw > 0 ? Math.sign(hw) * Math.max(Math.abs(hw), Math.abs(tw)) : hw + tw * (1 - kx); b.w += (clamp(w + dw * CFG.dodge, -most * 1.5, most * 1.5) - b.w) * Math.min(1, rt * 20); b.yaw = wrap(b.yaw + b.w * dt);
   // тангаж: pf — рука, быстро; pe — тропа, склон и кроны, плавно
-  if (b.idle > 0.15) b.ap *= Math.exp(-(inp.touch ? CFG.level : CFG.levelOff) * rt); const auto = aidP / CFG.aid, mineP = b.ap * (1 - Math.min(1, auto)); b.pf += (mineP - b.pf) * Math.min(1, rt * CFG.aimK * agile);
-  let want = mineP + clamp(ap, -0.7, 0.7) * Math.min(1, auto) * 0.92 + dp * 0.8 + 0.55 * b.wood * (1 - clamp(-b.ap / 0.5, 0, 1)); if (b.y > CFG.roof) want = Math.min(want, -0.12 * (b.y - CFG.roof) / 20);
-  for (const s of [0.35, 0.8]) { const L = b.v * s, cx = b.x + b.dir[0] * L, cz = b.z + b.dir[2] * L, c = b.y - floorAt(cx, cz) - CFG.guard, slope = -c / Math.max(L, 6); if (slope > Math.tan(want)) want = Math.max(want, Math.atan(slope)); } want = Math.min(want, 1.15); { const e = want - mineP; b.pe += (e - b.pe) * Math.min(1, dt * CFG.selfLag * (e > b.pe ? 1.5 : 1)); b.p = clamp(b.pf + b.pe, -1.1, 1.15); }
+  b.pf += (ph - b.pf) * Math.min(1, rt * CFG.nose * agile); let want = ph + clamp(ap, -0.75, 0.75) * led * (1 - ky) + dp * 0.8 + 0.55 * b.wood * (1 - clamp(-ph / 0.5, 0, 1)); if (b.y > CFG.roof) want = Math.min(want, -0.12 * (b.y - CFG.roof) / 20);
+  for (const s of [0.35, 0.8]) { const L = b.v * s, cx = b.x + b.dir[0] * L, cz = b.z + b.dir[2] * L, c = b.y - floorAt(cx, cz) - CFG.guard, slope = -c / Math.max(L, 6); if (slope > Math.tan(want)) want = Math.max(want, Math.atan(slope)); } want = Math.min(want, 1.15); { const e = want - ph; b.pe += (e - b.pe) * Math.min(1, dt * CFG.selfLag * (e > b.pe ? 1.5 : 1)); b.p = clamp(b.pf + b.pe, -1.1, 1.15); }
   const far = Math.hypot(b.x, b.z); if (far > CFG.edge) { const da = wrap(Math.atan2(-b.x, b.z) - b.yaw); b.yaw = wrap(b.yaw + clamp(da, -1, 1) * dt * clamp((far - CFG.edge) / 60, 0, 2.2)); }
   // скорость
   b.dash = Math.max(0, b.dash - dt); b.dashT += rt; b.boost = b.dash > 0 || b.sneeze > 0; charge(G, CFG.chIdle * dt);
-  const cr = CFG.cruise * (1 + 0.05 * U[0]) * (0.86 + 0.14 * load), va = cr * (1 - CFG.brake * slow) * (1 - CFG.goalSlow * miss) * (b.boost ? CFG.boostK * (1 + 0.035 * U[1]) : 1) - Math.sin(b.p) * CFG.slope - Math.min(3, Math.abs(b.w)) * 1.3, vt = Math.max(CFG.slowest, va); b.v += (vt - b.v) * Math.min(1, dt * (vt > b.v ? CFG.accUp * (b.boost ? 2.6 : 1) : lerp(CFG.accDn, CFG.brakeLag, Math.max(slow, miss)))); b.sneeze = Math.max(0, (b.sneeze || 0) - dt);
+  const cr = CFG.cruise * (1 + 0.05 * U[0]) * (0.86 + 0.14 * load), va = cr * (1 - CFG.brake * slow) * (1 - CFG.goalSlow * miss) * (1 - bend) * (1 - CFG.doze * step01(CFG.dozeT, CFG.dozeT + 3, b.still || 0) * b.led * (1 - b.own)) * (b.boost ? CFG.boostK * (1 + 0.035 * U[1]) : 1) - Math.sin(b.p) * CFG.slope - Math.min(3, Math.abs(b.w)) * 1.3, vt = Math.max(CFG.slowest, va); b.v += (vt - b.v) * Math.min(1, dt * (vt > b.v ? CFG.accUp * (b.boost ? 2.6 : 1) : lerp(CFG.accDn, CFG.brakeLag, Math.max(slow, miss, step01(0, 0.12, bend))))); b.sneeze = Math.max(0, (b.sneeze || 0) - dt);
   b.dir = dirOf(b.yaw, b.p); b.x += b.dir[0] * b.v * dt; b.y += b.dir[1] * b.v * dt; b.z += b.dir[2] * b.v * dt; b.safe = Math.max(0, b.safe - dt);
   touch(G, dt); hazards(G, dt); world(G, dt); jobs(G, dt);
   // серия, время, дорожка опыта
@@ -518,25 +588,28 @@ function touch(G, dt) {
     if (dp < dw && heavy && ph && ph.k !== 'isle' && ph.k !== 'hut') { gone.set(ph.id, G.t); emit(G, 'smash', { id: ph.id, k: ph.k }); stunt(G, 'smash', 9); b.v *= 0.93; }
     else {
       const n = solidGrad(b.x, b.y, b.z, f).slice(), vx = b.dir[0] * b.v, vy = b.dir[1] * b.v, vz = b.dir[2] * b.v, vn = vx * n[0] + vy * n[1] + vz * n[2]; for (let k = 0; k < 1; k++) { b.x += n[0] * (R - d); b.y += n[1] * (R - d); b.z += n[2] * (R - d); }
-      if (vn < 0) { const hard = -vn > CFG.hitV * Math.max(1, b.v / CFG.cruise), e = hard ? 1.35 : 1.04, x = vx - n[0] * vn * e, y = vy - n[1] * vn * e, z = vz - n[2] * vn * e, l = Math.hypot(x, y, z) || 1; b.yaw = Math.atan2(x, -z); b.p = clamp(Math.asin(clamp(y / l, -1, 1)), -0.9, 0.9); b.pe = b.p; b.pf = 0; b.dir = [x / l, y / l, z / l]; if (hard) b.ay = b.ap = 0; else b.ay *= 0.5; if (hard) { b.v = Math.max(15, l * CFG.hitKeep); hurt(G, dp < dw && ph ? ph.k : 'wall'); } else { b.v = Math.max(20, b.v * (1 - 0.45 * dt)); b.scrape += dt; if (b.scrape > 0.12) { b.scrape = 0; emit(G, 'scrape'); if (G.job && G.job.who !== 'mail') G.job.mood = clamp(G.job.mood - 0.9 * GUESTS[G.job.who].hit, 0, 100); } } }
+      if (vn < 0) { const hard = -vn > CFG.hitV * Math.max(1, b.v / CFG.cruise), e = hard ? 1.35 : 1.04, x = vx - n[0] * vn * e, y = vy - n[1] * vn * e, z = vz - n[2] * vn * e, l = Math.hypot(x, y, z) || 1; b.yaw = Math.atan2(x, -z); b.p = clamp(Math.asin(clamp(y / l, -1, 1)), -0.9, 0.9); b.pe = b.p; b.pf = 0; b.dir = [x / l, y / l, z / l]; if (hard) { b.v = Math.max(15, l * CFG.hitKeep); hurt(G, dp < dw && ph ? ph.k : 'wall'); } else { b.v = Math.max(20, b.v * (1 - 0.45 * dt)); b.scrape += dt; if (b.scrape > 0.12) { b.scrape = 0; emit(G, 'scrape'); if (G.job && G.job.who !== 'mail') G.job.mood = clamp(G.job.mood - 0.9 * GUESTS[G.job.who].hit, 0, 100); } } }
     } b.near = 0; b.nearT = 0;
   } else if (d < CFG.nearD) { if (!b.nearT) b.near = d; b.near = Math.min(b.near, d); b.nearT += dt; }
   else if (d > CFG.nearD + 1.2 && b.nearT) { if (b.safe <= 0 && b.v > 26 && (b.nearCd || 0) < G.t) { stunt(G, 'near', b.near < 2 ? 7 : 5); b.nearCd = G.t + 0.7; } b.nearT = 0; }
-  const fl = landAt(b.x, b.z), low = Math.max(fl, 0); if (b.y < low + 1.0) { b.y = low + 1.0; if (b.p < 0) { b.p = 0.02; b.pe = 0.02 - b.pf; if (b.ap < 0) b.ap *= 0.9; } if (fl > 0.3) { b.scrape += dt; if (b.scrape > 0.15) { b.scrape = 0; emit(G, 'scrape', { ground: 1 }); } } }
+  const fl = landAt(b.x, b.z), low = Math.max(fl, 0); if (b.y < low + 1.0) { b.y = low + 1.0; if (b.p < 0) { b.p = 0.02; b.pe = 0.02 - b.pf; } if (fl > 0.3) { b.scrape += dt; if (b.scrape > 0.15) { b.scrape = 0; emit(G, 'scrape', { ground: 1 }); } } }
   if (fl < -0.4 && b.y < 3.6) { b.skim += dt; if (b.skim > 0.55) { b.skim -= 0.55; G.skims = (G.skims || 0) + 1; if (G.skims % 3 === 1) stunt(G, 'skim', 2); emit(G, 'skim'); } } else b.skim = Math.max(0, b.skim - dt * 2);
   const tr = treeAt(b.x, b.y, b.z); b.wood += ((tr.d < 0.6 ? 1 : 0) - b.wood) * Math.min(1, dt * 3); if (tr.d < 0.4) { b.leaf += dt; b.v = Math.max(24, b.v * (1 - 0.55 * dt)); if (b.leaf > 0.07) { b.leaf = 0; emit(G, 'leaves'); } if (tr.stem < 0.6 && !(b.bark > G.t)) { b.bark = G.t + 0.5; b.x += tr.x * 0.7; b.z += tr.z * 0.7; b.v *= 0.80; b.yaw = wrap(b.yaw + (b.dir[0] * tr.z * -1 - b.dir[2] * -tr.x > 0 ? 1 : -1) * 0.12); emit(G, 'branch'); if (G.job && G.job.who !== 'mail') G.job.mood = clamp(G.job.mood - 5 * GUESTS[G.job.who].hit, 0, 100); } }
   if (b.p < -0.5) b.dive += b.v * -Math.sin(b.p) * dt; else { if (b.dive > 46) stunt(G, 'dive', 8); b.dive = 0; }
 }
+function clouds(G) { // тучка на тропе: влетел — вспышка, пассажир взвизгнул, метла сбавила ход; пролетел мимо — свистнуло
+  const b = G.b, T = G.trail; if (!T || !T.clouds) return; for (const c of T.clouds) { if (c.hit || c.s > b.s + 12 || c.s < b.s - 12) continue; const d = Math.hypot(c.x - b.x, (c.y - b.y) * 1.1, c.z - b.z); if (d < c.r + 0.55 && b.safe <= 0) { c.hit = G.t; G.zaps = (G.zaps || 0) + 1; G.combo = 0; b.v = Math.max(CFG.slowest * 0.8, b.v * CFG.cloudV); const j = G.job; if (j && j.who !== 'mail') { j.zaps = (j.zaps || 0) + 1; j.mood = clamp(j.mood - 17 * CFG.cloudHit * GUESTS[j.who].hit * (1 - 0.09 * G.up[4]), 0, 100); } emit(G, 'zap', { x: c.x, y: c.y, z: c.z }); } else if (b.s > c.s) { c.hit = -1; if (d < CFG.cloudNear && b.safe <= 0 && (b.hazCd || 0) < G.t) { b.hazCd = G.t + 1.3; stunt(G, 'dodge', 4); } if (d < 6 && !c.k) emit(G, 'whiz', { d, side: (c.x - b.x) * Math.cos(b.yaw) + (c.z - b.z) * Math.sin(b.yaw) }); } }
+}
 function hazards(G) {
-  const b = G.b, R = CFG.body; if (b.safe > 0) return; const near = (q) => Math.abs(q.x - b.x) < 26 && Math.abs(q.z - b.z) < 26; const hit = (d, by) => { if (d < R - 0.15) { hurt(G, by); b.v = Math.max(17, b.v * 0.62); return true; } if (d < 3 && (b.hazCd || 0) < G.t) { b.hazCd = G.t + 1.3; stunt(G, 'dodge', 6); } return false; };
+  clouds(G); const b = G.b, R = CFG.body; if (b.safe > 0) return; const near = (q) => Math.abs(q.x - b.x) < 26 && Math.abs(q.z - b.z) < 26; const hit = (d, by) => { if (d < R - 0.15) { hurt(G, by); b.v = Math.max(17, b.v * 0.62); return true; } if (d < 3 && (b.hazCd || 0) < G.t) { b.hazCd = G.t + 1.3; stunt(G, 'dodge', 6); } return false; };
   for (const p of G.haz) { if (!near(p)) continue; const h = hazard(p, G.t); let d = 99; for (const q of h.body) d = Math.min(d, bodyDist(q, b.x, b.y, b.z)); if (d < 6 && hit(d, p.k)) return; }
   if (Math.abs(b.x - SAIL.p[0]) < 26 && Math.abs(b.z - SAIL.p[2]) < 26) for (const q of sailsAt(G.t)) if (hit(bodyDist(q, b.x, b.y, b.z), 'sail')) return;
   if (Math.abs(b.x - ORB.p[0]) < 26 && Math.abs(b.z - ORB.p[2]) < 26 && hit(orbDist(b.x, b.y, b.z, G.t), 'orb')) return;
 }
 /* Монеты, лихие места */
 function world(G, dt) {
-  const b = G.b, T = G.trail, px = b.px === undefined ? b.x : b.px, py = b.py === undefined ? b.y : b.py, pz = b.pz === undefined ? b.z : b.pz, reach = CFG.coinR + 0.8 * G.up[2];
-  if (T) for (let i = Math.max(0, T.ci - 3); i < T.coins.length; i++) { const c = T.coins[i]; if (c.got) { if (i === T.ci) T.ci++; continue; } const s = b.ti * GAP; if (c.s > s + 40) break; const dx = b.x - c.x, dy = b.y - c.y, dz = b.z - c.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 < reach * reach) { c.got = G.t; G.coins += c.v; G.cash += c.v; charge(G, CFG.chCoin * (1 + 0.12 * G.up[2]) * (c.v > 1 ? 4 : 1)); if (G.combo) G.comboT = Math.max(G.comboT, CFG.combo * 0.55); if (G.job) { G.job.coins += c.v; G.job.mood = clamp(G.job.mood + (G.job.who === 'gob' ? 0.8 : 0.35), 0, 100); } emit(G, 'coin', { x: c.x, y: c.y, z: c.z, v: c.v }); } else if (c.s < s - 14 && i === T.ci) T.ci++; }
+  const b = G.b, T = G.trail, px = b.px === undefined ? b.x : b.px, py = b.py === undefined ? b.y : b.py, pz = b.pz === undefined ? b.z : b.pz, reach = CFG.coinR + CFG.coinUp * G.up[2];
+  if (T) for (let i = Math.max(0, T.ci - 3); i < T.coins.length; i++) { const c = T.coins[i]; if (c.got) { if (i === T.ci) T.ci++; continue; } const s = b.ti * GAP; if (c.s > s + 40) break; const dx = b.x - c.x, dy = b.y - c.y, dz = b.z - c.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 < reach * reach) { c.got = G.t; G.coins += c.v; G.cash += c.v; charge(G, CFG.chCoin * (1 + 0.12 * G.up[2]) * (c.v > 1 ? 4 : 1)); if (G.combo) G.comboT = Math.max(G.comboT, CFG.combo * 0.55); if (G.job) { G.job.coins += c.v; G.job.mood = clamp(G.job.mood + (G.job.who === 'gob' ? 0.5 : 0.22), 0, 100); } emit(G, 'coin', { x: c.x, y: c.y, z: c.z, v: c.v }); } else if (c.s < s - 14 && i === T.ci) T.ci++; }
   for (const q of GATES) { const dx = b.x - q.p[0], dy = b.y - q.p[1], dz = b.z - q.p[2]; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue; const d = Math.hypot(dx, dy, dz); let ok = false; if (!q.n[0] && !q.n[2]) ok = d < q.r; else { const a = dx * q.n[0] + dz * q.n[2], a0 = (px - q.p[0]) * q.n[0] + (pz - q.p[2]) * q.n[2]; ok = a * a0 <= 0 && d < q.r; } if (ok && (G.seen[q.id] || -99) < G.t - 9) { G.seen[q.id] = G.t; stunt(G, 'gate', 16, { gate: q.id }); } }
   b.px = b.x; b.py = b.y; b.pz = b.z;
 }
@@ -573,13 +646,14 @@ function quirks(G, j, g, dt) {
   else if (j.who === 'prof') { if (!j.hat && j.time > 4.5 + (j.len % 5) && G.trail && G.trail.n - b.ti > 40) { j.hat = 1; G.hat = { s: b.ti * GAP + 34, x: 0, y: 0, z: 0, t: 0, ph: G.rng() * 6 }; emit(G, 'hat'); }
     if (G.hat && G.trail) { const h = G.hat, T = G.trail; h.t += dt; h.s += dt * lerp(b.v * 0.92, CFG.cruise * 0.70, step01(1.2, 4.5, h.t)); const i = Math.min(T.n - 2, h.s / GAP | 0), o = i * 3, tx = T.p[o + 3] - T.p[o], tz = T.p[o + 5] - T.p[o + 2], tl = Math.hypot(tx, tz) || 1, q = Math.sin(h.t * 1.9 + h.ph) * 4.2 * Math.min(1, h.t); h.x = T.p[o] - tz / tl * q; h.y = T.p[o + 1] + Math.sin(h.t * 2.7) * 1.6 + 0.6; h.z = T.p[o + 2] + tx / tl * q; const d = Math.hypot(h.x - b.x, h.y - b.y, h.z - b.z); if (h.t > 0.8 && d < 3.6 + 0.5 * G.up[2]) { G.hat = null; j.hat = 2; m(20); stunt(G, 'hat', 16); } else if (h.t > 11 || b.ti * GAP > h.s + 12 || i >= T.n - 3) { G.hat = null; j.hat = 3; m(-16); emit(G, 'nohat'); } } }
 }
+const FAIR = [0.40, 0.62, 0.84, 1, 1]; // какую долю цены платит пассажир за одну, две… пять звёзд
 const starsOf = (m) => (m >= 82 ? 5 : m >= 62 ? 4 : m >= 42 ? 3 : m >= 22 ? 2 : 1);
 function finish1(G, j) {
-  const mail = j.who === 'mail', all = j.drops.length ? j.sent / j.drops.length : 1; if (mail) j.mood = clamp(40 + 60 * all - j.hits * 4, 0, 100); const stars = starsOf(j.mood), fast = j.time < j.par * 0.86, tip = Math.round(j.pay * [0, 0.05, 0.15, 0.35, 0.7][stars - 1]), quick = fast ? Math.round(j.pay * 0.2) + 3 : 0, bonus = G.day.id ? [0, 1, 3, 4, 5][stars - 1] + (fast ? 2 : 0) : 0, sum = (mail ? 0 : j.pay) + tip + quick; G.cash += sum; G.left += bonus; G.hat = null;
-  const ride = { who: j.who, from: j.from, to: j.to, stars, pay: j.pay, tip, quick, sum, bonus, mood: j.mood, hits: j.hits, stunts: j.stunts, hat: j.hat || 0, time: j.time, par: j.par, coins: j.coins, tips: j.tips, sent: j.sent, of: j.drops.length, fast }; G.rides.push(ride); G.job = null; G.slow = CFG.slow; G.freeT = 0; emit(G, 'drop', ride); fillClients(G); aim(G);
+  const mail = j.who === 'mail', all = j.drops.length ? j.sent / j.drops.length : 1; if (mail) j.mood = clamp(40 + 60 * all - j.hits * 4, 0, 100); const stars = starsOf(j.mood), cut = mail ? 1 : FAIR[stars - 1], fast = j.time < j.par * 0.86, tip = Math.round(j.pay * [0, 0.05, 0.15, 0.35, 0.7][stars - 1]), quick = fast ? Math.round(j.pay * 0.2) + 3 : 0, bonus = G.day.id ? [0, 1, 3, 4, 5][stars - 1] + (fast ? 2 : 0) : 0, sum = (mail ? 0 : Math.round(j.pay * cut)) + tip + quick; G.cash += sum; G.left += bonus; G.hat = null;
+  const ride = { who: j.who, from: j.from, to: j.to, stars, pay: j.pay, cut, tip, quick, sum, bonus, mood: j.mood, hits: j.hits, stunts: j.stunts, hat: j.hat || 0, time: j.time, par: j.par, coins: j.coins, tips: j.tips, sent: j.sent, of: j.drops.length, fast }; G.rides.push(ride); G.job = null; G.slow = CFG.slow; G.freeT = 0; emit(G, 'drop', ride); fillClients(G); aim(G);
 }
 /* Продвинуть игру на dt настоящих секунд; возвращает долю недосчитанного шага */
-function advance(G, inp, dt) { if (inp.turbo) turbo(G); if (inp.dy || inp.dp) drag(G, inp.dy || 0, inp.dp || 0); if (inp.ap !== undefined) { G.b.ap = inp.ap; if (inp.ap) G.b.idle = G.b.idleP = 0; } G.acc += Math.min(dt, 0.1) * G.slow; while (G.acc >= CFG.step && !G.over) { G.acc -= CFG.step; step(G, inp, CFG.step); } return G.acc; }
+function advance(G, inp, dt) { if (inp.turbo) turbo(G); if (!G.over) swerve(G, inp, Math.min(dt, 0.1)); G.acc += Math.min(dt, 0.1) * G.slow; while (G.acc >= CFG.step && !G.over) { G.acc -= CFG.step; step(G, inp, CFG.step); } return G.acc; }
 
 /* ---------- Итог смены и мастерская ---------- */
 function result(G) { const n = G.rides.length, avg = n ? G.rides.reduce((a, r) => a + r.stars, 0) / n : 0, stars = G.day.goal.filter((q) => G.cash >= q && n > 0).length; return { cash: Math.round(G.cash), rides: n, avg, stars: G.day.id ? stars : 0, best: G.best, hits: G.hits, stunts: G.stunts, coins: G.coins }; }
@@ -601,23 +675,28 @@ function settle(S, G) {
 const cost = (S, k) => (S.up[k] < 5 ? COST[S.up[k]] : 0);
 function buy(S, k) { const c = cost(S, k); if (!c || S.purse < c) return false; S.purse -= c; S.up[k]++; return true; }
 
-/* ---------- Боты: играют махами, как люди ----------
-   Посмотрел на тропу впереди (look, с), через wait решился, повёл пальцем sec секунд с ошибкой err и дрожью jit, отдохнул every и смотрит снова. Мелочь меньше dead не правит */
+/* ---------- Боты: водят пальцем, как люди ----------
+   Раз в every секунд смотрят вперёд и решают, где должна быть метла: у монеты, подальше от щупальца, поближе к ящику. До руки решение доходит через wait, палец едет не быстрее hand ходов в секунду и ошибается на err */
 const BOTS = {
-  zero: { none: true }, random: { rnd: true },
-  novice: { wait: 0.34, every: 0.55, sec: 0.20, err: 0.45, jit: 0.10, dead: 0.17, look: 0.80, turbo: 0 },
-  casual: { wait: 0.22, every: 0.34, sec: 0.16, err: 0.25, jit: 0.055, dead: 0.11, look: 0.68, turbo: 2 },
-  pro: { wait: 0.11, every: 0.16, sec: 0.12, err: 0.10, jit: 0.02, dead: 0.06, look: 0.56, turbo: 1 },
+  zero: { none: true }, rest: { rest: true }, random: { rnd: true, every: 0.4, wait: 0, hand: 9 },
+  novice: { wait: 0.38, every: 0.46, err: 0.42, hand: 4, greed: 0.65, turbo: 0 },
+  casual: { wait: 0.25, every: 0.24, err: 0.20, hand: 7, greed: 0.92, turbo: 2 },
+  pro: { wait: 0.13, every: 0.09, err: 0.06, hand: 12, greed: 1, turbo: 1 },
 };
+const fingerAt = (m, max) => clamp(m / max, -1, 1); // где должна быть метла поперёк тропы, доля полуширины коридора
 const straight = (T, i, k) => { const a = i * 3, b = Math.min(T.n - 2, i + (k >> 1)) * 3, c = Math.min(T.n - 1, i + k) * 3, u = [0, 1, 2].map((q) => T.p[b + q] - T.p[a + q]), v = [0, 1, 2].map((q) => T.p[c + q] - T.p[b + q]); return Math.acos(clamp((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / ((Math.hypot(...u) * Math.hypot(...v)) || 1), -1, 1)); }; // насколько тропа изгибается впереди
+function think(G, B, R) { // куда вести палец
+  const b = G.b, T = G.trail, lag = B.wait + 0.3; if (!T) return [0, 0]; if (b.off > 10 + Math.hypot(b.ox, b.oy)) return b.off > CFG.aidR * 0.6 ? [clamp(b.da * 2, -1.7, 1.7), 0] : [0, 0]; // сбился — отпускает палец, метла вернётся сама
+  const place = (sec, l, u) => { const p = along(T, b.s + b.v * sec); return [p.x - p.tz * l, p.y + u, p.z + p.tx * l]; };
+  if (B.err < 0.4) for (const p of G.haz) { if (Math.abs(p.x - b.x) > 90 || Math.abs(p.z - b.z) > 90) continue; let danger = false, best = null, bv = -1e9; for (const [l, u] of [[b.ox, b.oy], [-4.5, 0], [4.5, 0], [-2.6, 0], [2.6, 0], [0, 3.3], [0, -2.6]]) { let d = 99; for (let q = lag; q < lag + 0.75; q += 0.12) { const [x, y, z] = place(q, l, u); for (const c of hazard(p, G.t + q).body) d = Math.min(d, bodyDist(c, x, y, z)); d = Math.min(d, solidAt(x, y, z) + 1); } if (!best && d < 2.4) danger = true; const v = Math.min(d, 3.4) * 4 - Math.abs(l - b.ox) - Math.abs(u - b.oy); if (v > bv) { bv = v; best = [l, u]; } if (!danger) break; } if (danger) return [fingerAt(best[0], CFG.side), fingerAt(best[1], CFG.lift)]; }
+  if (R() > B.greed) return [0, 0]; const h = G.hat; if (h && h.t > 0.5 && h.s > b.s && h.s < b.s + 60) { const p = along(T, h.s); return [fingerAt((h.x - p.x) * -p.tz + (h.z - p.z) * p.tx, CFG.side), fingerAt(h.y - p.y, CFG.lift)]; }
+  const j = G.job; if (j && j.who === 'mail') for (const q of j.drops) if (!q.done) { const s = q.ti * GAP - b.s; if (s < b.v * 0.25 || s > b.v * (lag + 0.45)) continue; const p = along(T, q.ti * GAP), m = q.m.p; return [fingerAt((m[0] - p.x) * -p.tz + (m[2] - p.z) * p.tx, CFG.side), fingerAt(m[1] - p.y, CFG.lift)]; }
+  const s0 = b.s + b.v * (B.wait + 0.16); for (let i = T.ci; i < T.coins.length; i++) { const c = T.coins[i]; if (c.got || c.s < s0) continue; if (c.s > s0 + 34) break; return [fingerAt(c.l, CFG.side), fingerAt(c.u, CFG.lift)]; } return [0, 0];
+}
 function botInput(G, B, dt) {
-  if (B.none) return { hold: false }; const S = G.bot || (G.bot = { rng: mulberry32(G.day.id * 97 + 5), t: 0.3, go: null }), b = G.b, T = G.trail, R = S.rng, out = { hold: true, touch: true, turbo: false };
-  if (T && !B.rnd && B.turbo && !b.boost) out.turbo = b.ch >= B.turbo && Math.abs(b.da) < 0.35 && straight(T, b.ti, 20) < 0.42;
-  const q = S.go; if (q) { const was = Math.max(0, q.t); q.t += dt; const k = (Math.min(q.sec, Math.max(0, q.t)) - was) / q.sec; out.dy = q.dy * k; out.dp = q.dp * k; if (q.t >= q.sec) { S.go = null; S.t = B.every ? B.every * (0.6 + 0.8 * R()) : 0.2 + 0.4 * R(); } if (B.rnd) out.turbo = q.t >= q.sec && q.dy > 0.6; return out; }
-  if ((S.t -= dt) > 0) return out; if (B.rnd) { S.go = { t: 0, sec: 0.2, dy: (R() * 2 - 1) * 1.1, dp: (R() * 2 - 1) * 0.5 }; return out; } if (!T) return out;
-  let tx, ty, tz; const h = G.hat && G.hat.t > 0.4 && B.err < 0.4 ? G.hat : null; if (h) { tx = h.x; ty = h.y; tz = h.z; } else { const i = Math.min(T.n - 1, b.ti + Math.round(b.v * B.look / GAP)) * 3; tx = T.p[i]; ty = T.p[i + 1]; tz = T.p[i + 2]; }
-  const dx = tx - b.x, dy = ty - b.y, dz = tz - b.z; let da = wrap(Math.atan2(dx, -dz) - b.yaw), dp = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.7, 0.7) - b.p, act = Math.abs(da) > B.dead || Math.abs(dp) > B.dead * 1.4;
-  if (B.err < 0.4) for (const p of G.haz) { if (Math.abs(p.x - b.x) > 70 || Math.abs(p.z - b.z) > 70) continue; const X = b.x + b.dir[0] * b.v * 0.8, Y = b.y + b.dir[1] * b.v * 0.8, Z = b.z + b.dir[2] * b.v * 0.8; if (hazard(p, G.t + 0.8).body.some((c) => bodyDist(c, X, Y, Z) < 4.5)) { const s = (p.x - b.x) * Math.cos(b.yaw) + (p.z - b.z) * Math.sin(b.yaw); da = s > 0 ? -0.35 : 0.35; act = true; break; } }
-  if (!act) { S.t = 0.07; return out; } S.go = { t: -B.wait * (0.8 + 0.4 * R()), sec: B.sec, dy: clamp(da, -1.2, 1.2) * (1 + B.err * (R() * 2 - 1)) + B.jit * (R() * 2 - 1), dp: clamp(dp, -0.6, 0.6) * (1 + B.err * (R() * 2 - 1)) + B.jit * (R() * 2 - 1) }; return out;
+  if (B.none) return { hold: true }; if (B.rest) return { hold: true, touch: true }; const S = G.bot || (G.bot = { rng: mulberry32(G.day.id * 97 + 5), t: 0.3, c: 0, x: 0, y: 0, tx: 0, ty: 0, q: [] }), b = G.b, T = G.trail, R = S.rng, v = B.hand * dt; S.c += dt; while (S.q.length && S.q[0].t <= S.c) { const q = S.q.shift(); S.tx = q.x; S.ty = q.y; }
+  S.x += clamp(S.tx - S.x, -v, v); S.y += clamp(S.ty - S.y, -v, v); const out = { hold: true, touch: true, x: S.x, y: S.y, turbo: false }; if (T && B.turbo && !b.boost) out.turbo = b.ch >= B.turbo && Math.abs(b.da) < 0.35 && straight(T, b.ti, 20) < 0.42;
+  if ((S.t -= dt) > 0) return out; S.t = B.every * (0.7 + 0.6 * R()); if (B.rnd) { S.q.push({ t: S.c, x: (R() * 2 - 1) * 1.7, y: (R() * 2 - 1) * 1.3 }); return out; }
+  const [x, y] = think(G, B, R); S.q.push({ t: S.c + B.wait * (0.8 + 0.4 * R()), x: clamp(x * (1 + B.err * (R() * 2 - 1)) + B.err * 0.35 * (R() * 2 - 1), -1.6, 1.6), y: clamp(y * (1 + B.err * (R() * 2 - 1)) + B.err * 0.35 * (R() * 2 - 1), -1.6, 1.6) }); return out;
 }
 function playShift(day, bot, o) { const G = newShift(day, o), B = BOTS[bot], dt = 1 / 60, log = []; G.log = log; let guard = 0; while (!G.over && guard++ < 60 * 420) { advance(G, botInput(G, B, dt), dt); if (o && o.on) for (const e of G.ev) o.on(e, G); G.ev.length = 0; } return G; }
