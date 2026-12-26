@@ -1,0 +1,507 @@
+/* ЯДРО «Метлакси»: долина, дороги, полёт, клиенты, посылки, смена, экономика, боты. Без DOM и WebGL — тот же файл гоняют sim.mjs и test.mjs.
+   Координаты в метрах: x — восток, z — юг, y — вверх, вода в y = 0. Курс yaw: 0 — север, растёт по часовой. */
+
+const CFG = {
+  step: 1 / 120,       // шаг физики, с
+  // полёт
+  cruise: 37,          // крейсерская скорость, м/с
+  boostK: 1.55,        // во сколько раз быстрее с ускорением
+  slope: 13,           // прибавка скорости в пике и потеря в подъёме, м/с
+  accUp: 1.15,         // как быстро набирается скорость, 1/с
+  accDn: 0.75,         // как быстро теряется лишняя скорость, 1/с
+  turn: 1.62,          // предельный поворот, рад/с
+  turnLag: 8.5,        // отзывчивость поворота, 1/с
+  up: 0.78,            // угол подъёма при полном отклонении, рад
+  down: 0.86,          // угол пике, рад
+  pitchLag: 5.2,       // отзывчивость тангажа, 1/с
+  body: 0.95,          // радиус метлы с седоками, м
+  guard: 2.3,          // ниже этой высоты метла выравнивается сама, м
+  roof: 330,           // потолок над долиной, м
+  edge: 1820,          // от центра долины; дальше метлу мягко разворачивает, м
+  // помощь на тропе
+  aid: 0.80,           // сила притяжения к золотой тропе, пока палец на экране
+  aidR: 30,            // на каком удалении от тропы помощь ещё чувствуется, м
+  look: 0.50,          // на сколько секунд вперёд смотрит помощь
+  dodge: 4.6,          // как сильно метла сама уводит от стены по курсу, рад/с
+  dodgeD: 4.2,         // с какого зазора начинает уводить, м
+  dodgeT: 0.44,        // на сколько секунд вперёд ищет стену
+  dodgeFar: 0.9,       // насколько верит дальнему взгляду (в полтора раза дальше)
+  brake: 0.4,          // какую долю скорости сбрасывает перед препятствием по курсу
+  brakeLag: 2.4,       // как быстро притормаживает, 1/с
+  // ускорение
+  fuelBurn: 27,        // расход запаса ускорения, ед/с (запас 100)
+  fuelIdle: 3.5,       // сам восстанавливается, ед/с
+  fuelCoin: 1.7,       // за монету
+  fuelStunt: 13,       // за трюк
+  // удары
+  hitV: 11.5,          // удар поперёк стены сильнее этой скорости (на крейсерской; быстрее — порог выше) — столкновение, иначе скользим, м/с
+  hitKeep: 0.52,       // сколько скорости остаётся после удара
+  safe: 1.8,           // после удара второй подряд не засчитывается, с
+  // монеты тропы
+  coinGap: 11,         // шаг монет, м
+  coinR: 4.2,          // с какого расстояния монета тянется к метле, м
+  coinGap0: 17,        // шаг серебристых монет на пути к клиенту, м
+  // трюки
+  nearD: 3.3,          // «впритирку»: ближе этого до стены, м
+  combo: 3.4,          // сколько живёт серия без трюков и монет, с
+  // остановки
+  ringR: 14,           // радиус посадки и высадки, м
+  ringY: 6.5,          // высота кольца над помостом, м
+  boardT: 0.95,        // посадка: пассажир летит на метлу, с
+  slow: 0.42,          // замедление времени на посадке и высадке
+  over: 22,            // сколько секунд сверх смены даётся довезти последнего
+  // деньги
+  fare0: 16,           // посадка, монет
+  fareM: 0.052,        // за метр пути
+  mailPay: 13,         // за посылку
+  mailR: 19,           // с какого расстояния посылка бросается сама, м
+};
+const COST = [240, 380, 540, 720, 920]; // цена уровней 1–5 в мастерской
+
+/* ---------- Арифметика ---------- */
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, t) => a + (b - a) * t, ease = (t) => t * t * (3 - 2 * t), step01 = (a, b, v) => ease(clamp((v - a) / (b - a), 0, 1));
+function mulberry32(a) { return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+const dirOf = (yaw, p) => [Math.sin(yaw) * Math.cos(p), Math.sin(p), -Math.cos(yaw) * Math.cos(p)];
+const pickW = (rng, list) => { let s = 0; for (const [, w] of list) s += w; let r = rng() * s; for (const [v, w] of list) if ((r -= w) <= 0) return v; return list[0][0]; };
+
+/* ---------- Земля, стены, лес ---------- */
+const LAND = { near: null, N: null, kits: [], cell: 2, dens: null, dn: 0, pages: [], head: null, next: null, trees: null, tn: 0 };
+function decodeHeights(buf, n, k) { // плоскости младших и старших байтов, зигзаг-остатки от предсказания слева и сверху; k — шаг высоты
+  const raw = new Uint8Array(buf), N2 = n * n, q = new Uint16Array(N2);
+  for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) { const z = raw[i] | raw[i + N2] << 8, d = (z >> 1) ^ -(z & 1); q[i] = d + (x ? q[i - 1] : 0) + (y ? q[i - n] : 0) - (x && y ? q[i - n - 1] : 0); }
+  if (k > 1) for (let i = 0; i < N2; i++) q[i] *= k;
+  return q;
+}
+function mapAt(q, w, x, z) {
+  const u = Math.max(0, Math.min(w.n - 1.001, (x / w.size + 0.5) * w.n - 0.5)), v = Math.max(0, Math.min(w.n - 1.001, (z / w.size + 0.5) * w.n - 0.5));
+  const i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * w.n + i, a = q[k] + (q[k + 1] - q[k]) * f, b = q[k + w.n] + (q[k + w.n + 1] - q[k + w.n]) * f;
+  return w.lo + (w.hi - w.lo) * (a + (b - a) * g) / 65535;
+}
+const landAt = (x, z) => mapAt(LAND.near, LAND.N, x, z), floorAt = (x, z) => Math.max(0, landAt(x, z));
+function setWalls(J, buf) { // сетки расстояний до зданий: int8, приращения вдоль z
+  const raw = new Int8Array(buf), out = new Int8Array(raw.length); LAND.cell = J.cell; LAND.kits = [];
+  for (const [name, t] of Object.entries(J.kits)) { const n = t.n[0] * t.n[1] * t.n[2]; let a = 0; for (let i = t.at; i < t.at + n; i++) { a = (a + raw[i]) << 24 >> 24; out[i] = a; } LAND.kits.push({ name, x: t.lo[0], y: t.lo[1], z: t.lo[2], nx: t.n[0], ny: t.n[1], nz: t.n[2], at: t.at, k: 1 / J.step }); }
+  LAND.sdf = out;
+}
+let wallName = '';
+function wallAt(x, y, z) { // расстояние до ближайшего здания, внутри — минус; дальше 8 м не различает
+  let best = 8; wallName = ''; const c = LAND.cell, g = LAND.sdf;
+  for (const k of LAND.kits) {
+    const u = (x - k.x) / c, v = (y - k.y) / c, w = (z - k.z) / c; if (u < 0 || v < 0 || w < 0 || u >= k.nx - 1 || v >= k.ny - 1 || w >= k.nz - 1) continue;
+    const i = u | 0, j = v | 0, l = w | 0, a = u - i, b = v - j, d = w - l, X = k.ny * k.nz, Y = k.nz, o = k.at + i * X + j * Y + l;
+    const p = (g[o] * (1 - d) + g[o + 1] * d) * (1 - b) + (g[o + Y] * (1 - d) + g[o + Y + 1] * d) * b, q = (g[o + X] * (1 - d) + g[o + X + 1] * d) * (1 - b) + (g[o + X + Y] * (1 - d) + g[o + X + Y + 1] * d) * b, r = (p * (1 - a) + q * a) * k.k;
+    if (r < best) { best = r; wallName = k.name; }
+  }
+  return best;
+}
+/* Места, где лес вырублен: прямоугольники вокруг построек */
+const BARE = [[290, 792, 480, 990], [-352, -325, -300, -262], [-700, -640, -610, -555], [70, -608, 170, -512], [690, -372, 790, -278], [-528, 966, -396, 1052], [-276, 66, -224, 120], [-1122, 246, -1070, 306], [1240, -640, 1350, -500], [108, -365, 160, -318]];
+const TREE_CELL = 6.5;
+function setForest(buf, n) { const raw = new Int8Array(buf), out = new Uint8Array(raw.length); for (let y = 0, i = 0; y < n; y++) { let a = 0; for (let x = 0; x < n; x++, i++) { a = (a + raw[i]) & 255; out[i] = a; } } LAND.dens = out; LAND.dn = n; }
+function plantForest() { // те же деревья видит и физика, и картинка
+  const n = Math.floor(4096 / TREE_CELL), rng = mulberry32(77), page = 8, np = Math.ceil(n / page), N = LAND.dn, D = LAND.dens, lists = Array.from({ length: np * np }, () => []), near = new Uint8Array(512 * 512); let count = 0;
+  for (const r of CITY.roads) for (let i = 0; i < r.n; i++) { const x = r.p[i * 3], y = r.p[i * 3 + 1], z = r.p[i * 3 + 2]; if (y - landAt(x, z) < 34) { const a = (x + 2048) >> 3, b = (z + 2048) >> 3; for (let q = -2; q <= 2; q++) for (let w = -2; w <= 2; w++) { const k = (b + q) * 512 + a + w; if (k >= 0 && k < 262144) near[k] = 1; } } }
+  const free = (x, z, y, s) => { for (const b of BARE) if (x > b[0] && z > b[1] && x < b[2] && z < b[3]) return false; if (near[((z + 2048) >> 3) * 512 + ((x + 2048) >> 3)]) { const q = roadNear(x, y + 5 * s, z, 12, true); if (q && q.lat < 7.2 + 1.2 * s) return false; } return true; };
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = (i + 0.15 + rng() * 0.7) * TREE_CELL - 2048, z = (j + 0.15 + rng() * 0.7) * TREE_CELL - 2048, r = rng(), k = rng(), sp = rng(), yaw = rng(), u = Math.min(N - 1, Math.max(0, ((x / 4096 + 0.5) * N) | 0)), v = Math.min(N - 1, Math.max(0, ((z / 4096 + 0.5) * N) | 0)), d = D[v * N + u] / 255;
+    if (r > d * 1.05 || d < 0.08) continue; const y = landAt(x, z); if (y < 0.8) continue;
+    const s = (0.95 + 1.15 * k * k + 0.35 * d) * (y > 330 ? 0.72 : 1), kind = sp < 0.4 ? 0 : sp < 0.7 ? 1 : 2; if (!free(x, z, y, s) || wallAt(x, y + 3, z) < 3) continue;
+    lists[((j / page) | 0) * np + ((i / page) | 0)].push([x, y - 0.35, z, s, kind + 4 * ((yaw * 64) | 0)]); count++;
+  }
+  LAND.pages = lists.filter((l) => l.length); const T = new Float32Array(count * 4), head = new Int32Array(512 * 512).fill(-1), next = new Int32Array(count); let i = 0;
+  for (const l of LAND.pages) for (const t of l) { T[i * 4] = t[0]; T[i * 4 + 1] = t[1]; T[i * 4 + 2] = t[2]; T[i * 4 + 3] = t[3]; const k = ((t[2] + 2048) >> 3) * 512 + ((t[0] + 2048) >> 3); next[i] = head[k]; head[k] = i; i++; }
+  LAND.trees = T; LAND.tn = count; LAND.head = head; LAND.next = next;
+}
+/* Верх крон вокруг точки: ниже этой высоты тропа шла бы сквозь лес */
+function crownTop(x, z) { const T = LAND.trees; if (!T) return -99; let top = -99; const a = (x + 2048) >> 3, b = (z + 2048) >> 3; for (let q = -1; q <= 1; q++) for (let w = -1; w <= 1; w++) { const k = (b + q) * 512 + a + w; if (k < 0 || k >= 262144) continue; for (let i = LAND.head[k]; i >= 0; i = LAND.next[i]) { const o = i * 4, s = T[o + 3]; if (Math.hypot(T[o] - x, T[o + 2] - z) < 2 * s + 2.4) top = Math.max(top, T[o + 1] + 9.6 * s); } } return top; }
+const TR = { d: 9, x: 0, z: 0, stem: 9, y: 0, h: 0 };
+function treeAt(x, y, z) { // ближайшая крона: d < 0 — внутри; stem — до ствола
+  TR.d = 9; TR.stem = 9; const T = LAND.trees, a = (x + 2048) >> 3, b = (z + 2048) >> 3;
+  for (let q = -1; q <= 1; q++) for (let w = -1; w <= 1; w++) { const k = (b + q) * 512 + a + w; if (k < 0 || k >= 262144) continue;
+    for (let i = LAND.head[k]; i >= 0; i = LAND.next[i]) { const o = i * 4, s = T[o + 3], h = 9.6 * s, f = (y - T[o + 1]) / h; if (f > 1.15 || f < -0.2) continue; const dx = x - T[o], dz = z - T[o + 2], l = Math.sqrt(dx * dx + dz * dz), R = f < 0.10 ? 0.25 * s : 2.0 * s * Math.pow(Math.max(0, 1 - f), 0.85), d = l - R; if (d < TR.d) { TR.d = d; TR.x = dx / (l || 1); TR.z = dz / (l || 1); TR.stem = f < 0.75 ? l - 0.28 * s : 9; TR.y = T[o + 1]; TR.h = h; } } }
+  return TR;
+}
+
+/* ---------- Город: стоянки, воздушные дороги, лихие места, препятствия ----------
+   Точки дорог: [x, z, h] — h метров над землёй или водой; [x, z, y, 1] — высота от уровня озера */
+const STOPS = [
+  { id: 'yard', at: [240, 70], name: 'Ворота школы', en: 'School gates' },
+  { id: 'astro', at: [180, 101, 131], name: 'Башня звездочётов', en: 'Stargazer tower' },
+  { id: 'bridge', at: [142, -342], name: 'Крытый мост', en: 'Covered bridge' },
+  { id: 'square', at: [396.5, 940, 13.5], name: 'Рыночная площадь', en: 'Market square' },
+  { id: 'pier', at: [384, 740, 2.45], name: 'Причал с маяком', en: 'Lighthouse pier' },
+  { id: 'inn', at: [352, 437.5, 82.2], name: 'Трактир «Две с половиной метлы»', en: 'The Two and a Half Brooms' },
+  { id: 'abbey', at: [-476, 592], name: 'Руины аббатства', en: 'Abbey ruins' },
+  { id: 'farm', at: [-452, 968], name: 'Тыквенная ферма', en: 'Pumpkin farm' },
+  { id: 'arena', at: [-770, 40], name: 'Арена', en: 'Arena' },
+  { id: 'mill', at: [-300, -262], name: 'Мельница', en: 'Windmill' },
+  { id: 'observ', at: [-622, -572], name: 'Обсерватория', en: 'Observatory' },
+  { id: 'nursery', at: [120, -560], name: 'Драконий питомник', en: 'Dragon nursery' },
+  { id: 'station', at: [744, -283.5, 104.6], name: 'Вокзал', en: 'Station' },
+  { id: 'bank', at: [1297, -577], name: 'Гоблинский банк', en: 'Goblin bank' },
+  { id: 'hut', at: [-1082, 288], name: 'Избушка', en: 'Witch hut' },
+  { id: 'post', at: [-236, 128], name: 'Совиная почта', en: 'Owl post' },
+];
+/* Дорога: от стоянки, к стоянке, точки между ними, чем занята: [что, сколько, с какой доли пути, до какой] */
+const ROADS = [
+  ['yard', 'inn', [[262, 108, 72, 1], [276, 160, 46, 1], [288, 232, 16], [300, 318, 9], [340, 368, 52, 1], [354, 408, 86, 1]], [['tentacle', 3, 0.42, 0.68]]],
+  ['inn', 'pier', [[352, 462, 86, 1], [356, 510, 72, 1], [364, 570, 48, 1], [384, 640, 24, 1], [392, 700, 12, 1]], [['rock', 6, 0.16, 0.80]]],
+  ['pier', 'square', [[388, 772, 9.5, 1], [388, 806, 10.5, 1], [388, 850, 13.2, 1], [388, 884, 19.4, 1], [394, 914, 24, 1]], []],
+  ['square', 'farm', [[388, 955, 21, 1], [386, 985, 15], [340, 1018, 14], [240, 1036, 9], [120, 1022, 8], [0, 1010, 8], [-120, 1006, 8], [-240, 1012, 8], [-340, 1000, 9], [-410, 978, 9]], [['trunk', 7, 0.20, 0.86], ['log', 4, 0.26, 0.80]]],
+  ['farm', 'abbey', [[-468, 920, 6], [-486, 840, 4], [-496, 750, 4], [-504, 670, 5], [-498, 622, 13, 1]], [['column', 6, 0.28, 0.78]]],
+  ['abbey', 'pier', [[-456, 583, 15.8, 1], [-420, 577, 15.6, 1], [-368, 572, 15.6, 1], [-335, 568, 15, 1], [-270, 556, 6], [-140, 560, 4], [20, 588, 4], [170, 640, 4], [300, 700, 6], [356, 728, 8]], [['column', 5, 0.12, 0.34], ['tentacle', 4, 0.42, 0.86]]],
+  ['abbey', 'post', [[-456, 583, 15.8, 1], [-420, 577, 15.6, 1], [-368, 572, 15.6, 1], [-330, 562, 14, 1], [-294, 520, 6], [-272, 420, 4], [-260, 310, 4], [-246, 200, 7]], [['column', 5, 0.30, 0.72]]],
+  ['post', 'yard', [[-160, 128, 13], [-90, 126, 60, 1], [-20, 121, 76, 1], [60, 118, 77, 1], [130, 118, 78, 1], [200, 108, 78, 1]], [['spire', 3, 0.10, 0.30], ['lamp', 5, 0.46, 0.92]]],
+  ['post', 'arena', [[-290, 104, 9], [-400, 70, 9], [-520, 56, 9], [-620, 46, 13], [-668, 41, 28, 1], [-712, 40, 22, 1]], [['column', 8, 0.16, 0.74]]],
+  ['arena', 'observ', [[-830, 40, 22, 1], [-880, 39, 27, 1], [-930, 6, 14], [-930, -110, 11], [-880, -240, 11], [-810, -360, 11], [-736, -462, 13], [-672, -532, 13]], [['spire', 8, 0.24, 0.84]]],
+  ['arena', 'hut', [[-830, 40, 22, 1], [-880, 42, 27, 1], [-940, 84, 12], [-1004, 160, 9], [-1056, 236, 9]], [['trunk', 5, 0.40, 0.88], ['log', 2, 0.50, 0.80]]],
+  ['observ', 'mill', [[-600, -552, 72, 1], [-588, -520, 88, 1], [-556, -474, 74, 1], [-490, -410, 14], [-410, -346, 12], [-352, -296, 14]], [['rock', 4, 0.36, 0.74]]],
+  ['mill', 'bridge', [[-250, -276, 10], [-150, -296, 10], [-40, -320, 12], [60, -346, 12]], [['trunk', 5, 0.16, 0.80], ['log', 2, 0.30, 0.70]]],
+  ['mill', 'station', [[-250, -250, 10], [-150, -236, 11], [-40, -226, 44, 1], [60, -232, 36, 1], [123, -235, 34, 1], [200, -226, 38, 1], [300, -190, 14], [400, -176, 14], [500, -196, 14], [600, -236, 16], [680, -276, 110, 1]], [['spire', 6, 0.10, 0.34], ['rock', 5, 0.58, 0.86]]],
+  ['bridge', 'yard', [[146, -290, 109, 1], [150, -210, 107, 1], [170, -145, 104, 1], [210, -118, 100, 1], [250, -84, 96, 1], [270, -30, 91, 1], [264, 28, 84, 1]], [['lamp', 6, 0.10, 0.86]]],
+  ['bridge', 'nursery', [[150, -400, 11], [140, -470, 10], [122, -520, 92, 1]], [['spire', 4, 0.16, 0.70]]],
+  ['nursery', 'station', [[118, -600, 92, 1], [150, -652, 11], [250, -664, 11], [380, -610, 11], [500, -520, 11], [600, -430, 13], [670, -350, 112, 1]], [['spire', 9, 0.18, 0.86], ['jet', 4, 0.10, 0.40]]],
+  ['nursery', 'mill', [[122, -520, 92, 1], [70, -494, 11], [-40, -470, 10], [-150, -410, 10], [-240, -326, 10]], [['trunk', 5, 0.22, 0.84], ['jet', 3, 0.12, 0.34]]],
+  ['station', 'bank', [[790, -262, 112, 1], [870, -246, 108, 1], [980, -236, 100, 1], [1080, -238, 88, 1], [1128, -262, 86, 1], [1132, -300, 86, 1], [1138, -350, 88, 1], [1172, -420, 98, 1], [1218, -482, 104, 1], [1262, -542, 110, 1]], [['rope', 2, 0.66, 0.86], ['fall', 5, 0.60, 0.94]]],
+  ['station', 'yard', [[700, -250, 112, 1], [620, -200, 18], [520, -150, 14], [440, -84, 7], [380, -110, 34, 1], [300, -130, 74, 1], [246, -128, 90, 1], [214, -100, 91.5, 1], [199, -66, 91, 1], [198, -40, 90, 1], [198, -14, 90, 1], [198, 24, 90, 1], [204, 46, 89, 1], [222, 62, 84, 1]], [['column', 4, 0.26, 0.42], ['rock', 3, 0.44, 0.58]]],
+  ['bank', 'inn', [[1262, -542, 110, 1], [1210, -472, 102, 1], [1160, -400, 96, 1], [1134, -330, 88, 1], [1132, -300, 86, 1], [1130, -230, 84, 1], [1120, -120, 15], [1126, -20, 15], [1080, 90, 15], [1010, 210, 12], [900, 320, 5], [740, 390, 4], [580, 420, 8], [450, 440, 60, 1], [376, 448, 88, 1]], [['fall', 4, 0.06, 0.22], ['rope', 3, 0.26, 0.46], ['tentacle', 4, 0.60, 0.80]]],
+  ['hut', 'abbey', [[-1070, 370, 9], [-1000, 470, 6], [-880, 540, 4], [-740, 582, 4], [-600, 600, 5], [-530, 598, 11, 1]], [['spout', 4, 0.26, 0.76]]],
+  ['yard', 'astro', [[256, 102, 86, 1], [240, 138, 102, 1], [206, 154, 118, 1], [178, 138, 131, 1]], [['lamp', 3, 0.26, 0.76]]],
+  ['astro', 'inn', [[176, 122, 134, 1], [180, 180, 112, 1], [214, 260, 72, 1], [262, 340, 58, 1], [318, 380, 72, 1], [354, 408, 87, 1]], [['rock', 4, 0.34, 0.80]]],
+  ['mill', 'post', [[-296, -200, 10], [-284, -120, 10], [-262, -20, 12], [-250, 50, 21, 1], [-248, 98, 21, 1]], [['trunk', 4, 0.20, 0.80]]],
+  ['mill', 'arena', [[-352, -240, 11], [-450, -180, 10], [-560, -90, 10], [-640, -4, 14], [-680, 34, 29, 1], [-716, 40, 23, 1]], [['spire', 5, 0.20, 0.72]]],
+  ['farm', 'pier', [[-400, 936, 8], [-300, 880, 5], [-160, 850, 4], [0, 836, 4], [160, 806, 4], [290, 770, 5], [350, 752, 8]], [['spout', 4, 0.24, 0.78]]],
+];
+/* Лихие места: пролёт насквозь — трюк. n — ось пролёта, r — радиус */
+const GATES = [
+  { id: 'clock', p: [388, 20.6, 955], n: [0, 0, 1], r: 8, name: 'Сквозь часовую башню', en: 'Through the clock tower' },
+  { id: 'hall', p: [198, 90, -14], n: [0, 0, 1], r: 6, name: 'По Большому залу', en: 'Down the Great Hall' },
+  { id: 'arch', p: [123, 34, -235], n: [1, 0, 0], r: 6.5, name: 'Под крытым мостом', en: 'Under the covered bridge' },
+  { id: 'nave', p: [-400, 15, 575], n: [0.995, 0, 0.1], r: 9, name: 'По нефу аббатства', en: 'Along the abbey nave' },
+  { id: 'viaduct', p: [1131, 88, -300], n: [0, 0, 1], r: 15, name: 'Под виадуком', en: 'Under the viaduct' },
+  { id: 'shed', p: [735, 104.4, -350], n: [1, 0, 0], r: 9, name: 'Сквозь депо', en: 'Through the depot' },
+  { id: 'orb', p: [-610, 95.3, -545], n: [0, 0, 0], r: 11.5, name: 'Сквозь золотые кольца', en: 'Through the golden rings' },
+  { id: 'dome', p: [120, 94, -532], n: [0, 0, 1], r: 12, name: 'Под рёбрами питомника', en: 'Inside the dragon dome' },
+  { id: 'legs', p: [-250, 21, 92], n: [0, 0, 1], r: 9, name: 'Под совиной почтой', en: 'Under the owl post' },
+  { id: 'street', p: [388, 13.5, 846], n: [0, 0, 1], r: 9, name: 'По главной улице', en: 'Down the main street' },
+  { id: 'isle', p: [330, 40, 430], n: [0, 0, 0], r: 17, name: 'Под летающим трактиром', en: 'Under the floating inn' },
+  { id: 'sails', p: [-324.4, 62.3, -292.2], n: [0.581, 0, 0.814], r: 18, name: 'Между крыльями мельницы', en: 'Between the mill sails' },
+];
+/* Куда бросать посылки: трубы, окна, балконы у дорог */
+const MAIL = [[371, 26, 814], [375.6, 27, 840], [371.7, 32, 860], [405.7, 27, 823], [404.5, 27, 842], [404.2, 28, 853], [360.4, 38, 914], [417.2, 34, 900], [388, 48, 949], [410, 26, 738], [332, 107.5, 423.5], [314, 99, 436.6], [340, 95.4, 439], [92, 120, -4], [116, 118, 40], [206, 122, 78], [166, 128, 88], [234, 128, -34], [-14, 122, 12], [185, 126, 17], [-250, 47, 92], [-471, 29, 1018], [-452, 14, 992], [-322, 56, -300], [-640, 78, -596], [1316, 118, -562], [760, 128, -316], [745, 118, -315.5], [90, 98.6, -545], [-1100, 46, 270], [-438, 36, 592], [-700, 42, 90], [-840, 42, -8], [-700, 42, -8], [131, 112, -87], [109, 112, -87], [176, 124, -66]];
+
+const CITY = { roads: [], stops: {}, props: [], grid: new Map(), mail: [], ready: false };
+const PCELL = 48, pkey = (x, z) => ((x + 4096) / PCELL | 0) * 1000 + ((z + 4096) / PCELL | 0);
+
+/* Форма препятствия: список простых тел. c — столб [x, z, r, y0, y1], s — шар [x, y, z, r], b — балка [ax, ay, az, bx, by, bz, r] */
+function bodyDist(q, x, y, z) {
+  if (q.t === 's') return Math.hypot(x - q.a[0], y - q.a[1], z - q.a[2]) - q.a[3];
+  if (q.t === 'c') { const [cx, cz, r, y0, y1] = q.a, d = Math.hypot(x - cx, z - cz) - r, h = y > y1 ? y - y1 : y < y0 ? y0 - y : 0; return h > 0 ? Math.hypot(Math.max(d, 0), h) : d; }
+  const [ax, ay, az, bx, by, bz, r] = q.a, dx = bx - ax, dy = by - ay, dz = bz - az, t = clamp(((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1); return Math.hypot(x - ax - dx * t, y - ay - dy * t, z - az - dz * t) - r;
+}
+const MOVING = { tentacle: 1, spout: 1, fall: 1, jet: 1, ghost: 1 };
+let propHit = null;
+function propsAt(x, y, z, gone) { // до ближайшего неподвижного препятствия
+  let best = 30; propHit = null; const L = CITY.grid.get(pkey(x, z)); if (!L) return best;
+  for (const p of L) { if (gone && gone.has(p.id)) continue; for (const q of p.body) { const d = bodyDist(q, x, y, z); if (d < best) { best = d; propHit = p; } } }
+  return best;
+}
+function addProp(p) {
+  p.id = CITY.props.length; CITY.props.push(p); if (MOVING[p.k]) { p.body = null; return p; } let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (const q of p.body) { const a = q.a, L = q.t === 'c' ? [[a[0], a[1], a[2]]] : q.t === 's' ? [[a[0], a[2], a[3]]] : [[a[0], a[2], a[6]], [a[3], a[5], a[6]]]; for (const [x, z, r] of L) { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); z0 = Math.min(z0, z - r); z1 = Math.max(z1, z + r); } }
+  for (let i = (x0 - 14 + 4096) / PCELL | 0; i <= ((x1 + 14 + 4096) / PCELL | 0); i++) for (let j = (z0 - 14 + 4096) / PCELL | 0; j <= ((z1 + 14 + 4096) / PCELL | 0); j++) { const k = i * 1000 + j; let L = CITY.grid.get(k); if (!L) CITY.grid.set(k, L = []); L.push(p); }
+  return p;
+}
+/* Где сейчас движущаяся опасность: тело и заметность */
+function hazard(p, t) {
+  if (p.k === 'tentacle') { const up = step01(-1.2, 0.1, Math.sin(t * 0.42 + p.seed * 6.28)), top = lerp(-6, p.top, up), a = t * 1.6 + p.seed * 9, at = (h) => [p.x + 2.4 * h * h * Math.sin(a + h * 3.2) * p.r, top - 40 * (1 - h) , p.z + 2.4 * h * h * Math.cos(a * 0.8 + h * 2.6) * p.r], m = at(0.72), e = at(1), l = at(0.4); return { up, top, body: up > 0.12 ? [{ t: 'b', a: [...l, ...m, p.r * 0.85] }, { t: 'b', a: [...m, ...e, p.r * 0.5] }] : [] }; }
+  if (p.k === 'spout') { const s = Math.sin(t * 0.55 + p.seed * 6.28) * 7, x = p.x + p.rx * s, z = p.z + p.rz * s; return { x, z, body: [{ t: 'c', a: [x, z, p.r, -2, 70] }] }; }
+  if (p.k === 'ghost') { const s = Math.sin(t * 0.7 + p.seed * 6.28) * 8, x = p.x + p.rx * s, z = p.z + p.rz * s, y = p.y + Math.sin(t * 1.7 + p.seed * 9) * 1.2; return { x, y, z, body: [{ t: 's', a: [x, y, z, 1.2] }] }; }
+  if (p.k === 'fall') { const T = 4.6, u = ((t / T + p.seed) % 1) * T, f = u - 1.4, y = f < 0 ? p.y1 : p.y1 - 9 * f * f, on = f >= 0 && y > p.gy; return { x: p.x, y, z: p.z, warn: clamp(u / 1.4, 0, 1), on, body: on ? [{ t: 's', a: [p.x, y, p.z, p.r] }] : [] }; }
+  if (p.k === 'jet') { const T = 3.8, u = ((t / T + p.seed) % 1) * T, on = u > 2.3; return { warn: clamp((u - 1.3) / 1.0, 0, 1), on, k: on ? Math.sin((u - 2.3) / 1.5 * Math.PI) : 0, body: on ? [{ t: 'c', a: [p.x, p.z, p.r, p.gy - 2, p.gy + 24] }] : [] }; }
+  return { body: [] };
+}
+/* Механизмы долины: крылья мельницы, кольца обсерватории */
+const SAIL = { p: [-324.42, 62.3, -292.19], yaw: 0.62, R: 19, w: 0.42 }, ORB = { p: [-610, 95.3, -545], R: 17.5, r: 13 }, HUT = { x: -1100, z: 270, h: 8.6 }, ISLE = { x: 330, y: 82, z: 430, r: 20.5 };
+function sailsAt(t) { const a0 = t * SAIL.w, c = Math.cos(SAIL.yaw), s = Math.sin(SAIL.yaw), L = []; for (let k = 0; k < 4; k++) { const a = a0 + k * Math.PI / 2, sx = Math.sin(a), sy = Math.cos(a), m = (r, w) => { const q = sx * r + sy * w; return [SAIL.p[0] + c * q, SAIL.p[1] + sy * r - sx * w, SAIL.p[2] - s * q]; }; L.push({ t: 'b', a: [...m(4, 0.6), ...m(18.4, 0.6), 0.9] }, { t: 'b', a: [...m(4, 2), ...m(18.4, 2), 0.9] }); } return L; }
+function ringBasis(t, k) { // оси двух колец: первое — нормаль Y, повёрнутая временем
+  const a = t * (k ? -0.31 : 0.22) + k * 1.3, b = 0.9 + 0.35 * Math.sin(t * 0.17 + k * 2), n = [Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a)]; return n;
+}
+function orbDist(x, y, z, t) { const dx = x - ORB.p[0], dy = y - ORB.p[1], dz = z - ORB.p[2], L = Math.hypot(dx, dy, dz); let d = L - 3.2; if (L > 40) return d; for (let k = 0; k < 2; k++) { const n = ringBasis(t, k), h = dx * n[0] + dy * n[1] + dz * n[2], r = Math.sqrt(Math.max(0, L * L - h * h)); d = Math.min(d, Math.hypot(r - (k ? ORB.r : ORB.R), h) - 0.95); } return d; }
+
+/* ---------- Дороги ---------- */
+const GAP = 4; // шаг точек дороги, м
+function curve(C) { // сплайн Катмулла — Рома через точки, шаг GAP
+  const P = [], n = C.length, at = (i) => C[clamp(i, 0, n - 1)];
+  for (let i = 0; i < n - 1; i++) { const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2), L = Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]), m = Math.max(2, Math.ceil(L / 2)); for (let k = 0; k < m; k++) { const t = k / m, t2 = t * t, t3 = t2 * t; P.push([0, 1, 2].map((q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t2 + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t3))); } }
+  P.push(C[n - 1].slice(0, 3)); return even(P);
+}
+function even(P) { // равный шаг
+  const out = [P[0]]; let left = GAP; for (let i = 1; i < P.length; i++) { let a = P[i - 1]; const b = P[i]; let L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); while (L >= left) { const t = left / L; a = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; out.push(a); L -= left; left = GAP; } left -= L; } return out;
+}
+const PR3 = [0, 0, 0];
+function solidGrad(x, y, z, f) { const e = 0.7, a = f(x + e, y, z) - f(x - e, y, z), b = f(x, y + e, z) - f(x, y - e, z), c = f(x, y, z + e) - f(x, y, z - e), l = Math.hypot(a, b, c) || 1; PR3[0] = a / l; PR3[1] = b / l; PR3[2] = c / l; return PR3; }
+const solidAt = (x, y, z) => Math.min(wallAt(x, y, z), propsAt(x, y, z));
+function relax(P, it, from, to, keep) { // отодвигает тропу от стен, препятствий и земли, сглаживает
+  const n = P.length; from = from === undefined ? 1 : Math.max(1, from); to = to === undefined ? n - 2 : Math.min(n - 2, to);
+  for (let k = 0; k < it; k++) {
+    for (let i = from; i <= to; i++) { const p = P[i], a = P[i - 1], b = P[i + 1], s = keep || 0.34; for (let q = 0; q < 3; q++) p[q] += ((a[q] + b[q]) / 2 - p[q]) * s; }
+    for (let i = from; i <= to; i++) { const p = P[i], d = solidAt(p[0], p[1], p[2]), need = 5.8; if (d < need) { const g = solidGrad(p[0], p[1], p[2], solidAt); for (let q = 0; q < 3; q++) p[q] += g[q] * (need - d) * 0.6; } const fl = landAt(p[0], p[2]), low = fl > 0.2 ? fl + 4.2 : 3.0; if (p[1] < low) p[1] = low; }
+  }
+  return P;
+}
+function soften(P, from, to) { // разгибает слишком крутые места: радиус не меньше 35 м
+  const n = P.length; from = Math.max(3, from === undefined ? 3 : from); to = Math.min(n - 4, to === undefined ? n - 4 : to);
+  for (let k = 0; k < 22; k++) { let bad = 0; for (let i = from; i <= to; i++) { const a = P[i - 3], p = P[i], b = P[i + 3], ux = p[0] - a[0], uy = p[1] - a[1], uz = p[2] - a[2], vx = b[0] - p[0], vy = b[1] - p[1], vz = b[2] - p[2], c = (ux * vx + uy * vy + uz * vz) / (Math.hypot(ux, uy, uz) * Math.hypot(vx, vy, vz) || 1); if (c < 0.94) { bad++; for (let q = 0; q < 3; q++) { const m = (a[q] + b[q]) / 2 - p[q]; p[q] += m * 0.34; P[i - 1][q] += m * 0.20; P[i + 1][q] += m * 0.20; } } } if (!bad) break; if (k % 4 === 3) relax(P, 1, from, to, 0.05); }
+  return P;
+}
+function roadNear(x, y, z, R, flat) { // ближайшая точка сети дорог
+  let best = null, bd = R; const L = CITY.rgrid.get(pkey(x, z)) || []; for (const q of L) { const r = CITY.roads[q >> 12], i = (q & 4095) * 3, dx = r.p[i] - x, dy = r.p[i + 1] - y, dz = r.p[i + 2] - z, d = flat ? Math.hypot(dx, dz) : Math.hypot(dx, dy, dz); if (d < bd) { bd = d; best = { road: q >> 12, i: q & 4095, d, lat: Math.hypot(dx, dz), dy }; } } return best;
+}
+const PRKIND = { // размеры препятствий: радиус, запас высоты над тропой
+  column: [1.15, 7], spire: [1.7, 9], trunk: [1.35, 16], rock: [2.7, 0], lamp: [1.6, 0], tentacle: [1.15, 6], log: [0.75, 0], rope: [0.9, 0], spout: [1.35, 0], fall: [1.7, 0], jet: [1.5, 0], ghost: [1.2, 0],
+};
+function buildCity() {
+  if (CITY.ready) return CITY; const C = CITY; C.roads = []; C.props = []; C.grid = new Map(); C.rgrid = new Map(); C.stops = {};
+  for (const s of STOPS) { const y = s.at.length > 2 ? s.at[2] : floorAt(s.at[0], s.at[1]) + 0.55; C.stops[s.id] = { ...s, p: [s.at[0], y, s.at[1]], ring: [s.at[0], y + CFG.ringY, s.at[1]], roads: [] }; }
+  // крупные тела, которых нет в сетках: остров трактира, избушка
+  addProp({ k: 'isle', x: ISLE.x, y: ISLE.y, z: ISLE.z, r: ISLE.r, body: [{ t: 's', a: [330, 71, 430, 17] }, { t: 's', a: [330, 60, 430, 10.5] }, { t: 'c', a: [330, 430, 19, 78, 81.8] }] });
+  addProp({ k: 'hut', x: HUT.x, y: 0, z: HUT.z, r: 6, body: [{ t: 's', a: [HUT.x, floorAt(HUT.x, HUT.z) + HUT.h + 3.4, HUT.z, 6.2] }, { t: 'c', a: [HUT.x, HUT.z, 3, floorAt(HUT.x, HUT.z) - 1, floorAt(HUT.x, HUT.z) + HUT.h] }] });
+  const base = ROADS.map(([a, b, pts]) => { const at = (q) => [q[0], q[3] ? q[2] : floorAt(q[0], q[1]) + q[2], q[1]], S = C.stops[a].ring, E = C.stops[b].ring; return relax(curve([S, ...pts.map(at), E]), 14); });
+  base.forEach((P, ri) => { // препятствия стоят на оси дороги: тропа потом их огибает
+    const rng = mulberry32(900 + ri * 31), n = P.length; let flip = rng() < 0.5 ? 1 : -1, solo = -99; const plan = [];
+    for (const [kind, count, f0, f1] of ROADS[ri][3]) for (let q = 0; q < count; q++) plan.push([clamp(Math.round(lerp(f0, f1, count > 1 ? (q + (rng() - 0.5) * 0.36) / (count - 1) : 0.5) * (n - 1)), 6, n - 7), kind]);
+    plan.sort((p, q) => p[0] - q[0]);
+    const put = (kind, i, off) => {
+      const p = P[i], a = P[i - 2], b = P[i + 2], tx = b[0] - a[0], tz = b[2] - a[2], tl = Math.hypot(tx, tz) || 1, rx = -tz / tl, rz = tx / tl, [r0, over] = PRKIND[kind], x = p[0] + rx * off, z = p[2] + rz * off, r = r0 * (0.85 + 0.4 * rng()), gy = landAt(x, z), seed = rng(), o = { k: kind, x, y: p[1], z, r, gy, seed, rx, rz, road: ri, top: p[1] + over + 5 * seed };
+      if (kind === 'column' || kind === 'spire' || kind === 'trunk') { if (wallAt(x, p[1], z) < 5 || gy > p[1] - 1) return; o.body = [{ t: 'c', a: [x, z, r * (kind === 'spire' ? 1.1 : 1), Math.max(gy, -3) - 1, o.top + (kind === 'trunk' ? 8 : 0)] }]; }
+      else if (kind === 'rock' || kind === 'lamp') { o.y = p[1] + (rng() - 0.5) * 3; if (wallAt(x, o.y, z) < r + 3 || o.y - Math.max(gy, 0) < r + 3) return; o.body = [{ t: 's', a: [x, o.y - (kind === 'rock' ? r * 0.3 : 0), z, r * (kind === 'rock' ? 1.08 : 1)] }]; }
+      else if (kind === 'log' || kind === 'rope') { const w = kind === 'log' ? 11 : 29; if (kind === 'log') o.y = Math.max(gy, 0) + 8.2 + 3 * seed; o.w = w; if (wallAt(x, o.y, z) < 8) return; o.body = [{ t: 'b', a: [x - rx * w, o.y, z - rz * w, x + rx * w, o.y, z + rz * w, kind === 'log' ? r : 1.0] }]; if (kind === 'log') for (const s of [-1, 1]) o.body.push({ t: 'c', a: [x + rx * s * (w + 0.5), z + rz * s * (w + 0.5), 1.2, gy - 2, o.y + 14] }); }
+      else if (kind === 'fall') o.y1 = p[1] + 46 + 14 * seed;
+      else if ((kind === 'tentacle' || kind === 'spout') && gy > -3) return;
+      addProp(o);
+    };
+    for (const [i, kind] of plan) {
+      const wide = kind === 'log' || kind === 'rope', twin = PRKIND[kind][0] + 6.6, pair = !wide && !MOVING[kind] && (i - solo) * GAP < 60;
+      if (pair) { put(kind, i, twin + 2.4 * rng()); put(kind, i, -twin - 2.4 * rng()); } else { flip = -flip; put(kind, i, wide ? 0 : flip * (0.6 + 2.2 * rng())); solo = i; }
+    }
+  });
+  C.roads = base.map((P, ri) => { const Q_ = even(relax(soften(relax(P, 26, 3, P.length - 4)), 2, 3, P.length - 4, 0.1)), n = Q_.length, p = new Float32Array(n * 3); Q_.forEach((q, i) => p.set(q, i * 3)); const r = { id: ri, a: ROADS[ri][0], b: ROADS[ri][1], n, p, len: (n - 1) * GAP }; C.stops[r.a].roads.push(ri); C.stops[r.b].roads.push(ri); return r; });
+  C.roads.forEach((r, ri) => { for (let i = 0; i < r.n; i++) { const x = r.p[i * 3], z = r.p[i * 3 + 2]; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = pkey(x + a * PCELL, z + b * PCELL); let L = C.rgrid.get(k); if (!L) C.rgrid.set(k, L = []); L.push(ri << 12 | i); } } });
+  C.mail = MAIL.map(([x, y, z], i) => ({ id: i, p: [x, y, z] })); C.ready = true; plantForest(); return C;
+}
+/* Расстояния по дорогам от стоянки до всех остальных */
+const distCache = {};
+function distFrom(id) {
+  if (distCache[id]) return distCache[id]; const D = {}, via = {}, done = new Set(); for (const s of STOPS) D[s.id] = 1e9; D[id] = 0;
+  for (;;) { let u = null; for (const s of STOPS) if (!done.has(s.id) && D[s.id] < 1e8 && (u === null || D[s.id] < D[u])) u = s.id; if (u === null) break; done.add(u); for (const ri of CITY.stops[u].roads) { const r = CITY.roads[ri], v = r.a === u ? r.b : r.a, d = D[u] + r.len; if (d < D[v]) { D[v] = d; via[v] = ri; } } }
+  return (distCache[id] = { D, via });
+}
+/* Плавный мостик от метлы (точка a, курс da) к дороге (точка b, направление db) */
+function bridge(a, da, b, db) { const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), m = Math.max(3, Math.ceil(L / GAP)), k = Math.min(L * 1.1, 90), H = []; for (let i = 0; i < m; i++) { const t = i / m, t2 = t * t, t3 = t2 * t, h0 = 2 * t3 - 3 * t2 + 1, h1 = t3 - 2 * t2 + t, h2 = -2 * t3 + 3 * t2, h3 = t3 - t2; H.push([0, 1, 2].map((q) => h0 * a[q] + h1 * da[q] * k + h2 * b[q] + h3 * db[q] * k)); } return H; }
+/* Тропа от метлы до стоянки: выбирает, где влиться в сеть дорог, и дальше идёт по ней */
+function route(pos, dir, dest) {
+  const { D, via } = distFrom(dest), E = CITY.stops[dest].ring, direct = Math.hypot(E[0] - pos[0], E[1] - pos[1], E[2] - pos[2]), top = new Map();
+  for (const r of CITY.roads) for (let i = 0; i < r.n; i += 3) {
+    const o = i * 3, dx = r.p[o] - pos[0], dy = r.p[o + 1] - pos[1], dz = r.p[o + 2] - pos[2], d = Math.hypot(dx, dy, dz); if (d > 420 || d < 26) continue; const c0 = (dx * dir[0] + dy * dir[1] + dz * dir[2]) / d;
+    for (const s of [1, -1]) { const end = s > 0 ? r.b : r.a, rest = (s > 0 ? r.n - 1 - i : i) * GAP, j = clamp(i + s * 3, 0, r.n - 1) * 3, tx = r.p[j] - r.p[o], ty = r.p[j + 1] - r.p[o + 1], tz = r.p[j + 2] - r.p[o + 2], tl = Math.hypot(tx, ty, tz) || 1, c1 = (tx * dx + ty * dy + tz * dz) / tl / d, cost = d * 1.25 + (1 - c0) * 62 + (1 - c1) * 46 + rest + D[end], key = r.id * 2 + (s > 0 ? 1 : 0), old = top.get(key); if (!old || cost < old.cost) top.set(key, { r, i, s, end, cost, b: [r.p[o], r.p[o + 1], r.p[o + 2]], tb: [tx / tl, ty / tl, tz / tl] }); }
+  }
+  let best = null, bc = 1e9; for (const q of [...top.values()].sort((u, v) => u.cost - v.cost).slice(0, 12)) { if (q.cost > bc) break; let bad = 0; for (const h of bridge(pos, dir, q.b, q.tb).slice(4)) { const d = solidAt(h[0], h[1], h[2]); bad += d < 1 ? 70 : d < 4 ? 14 : 0; if (h[1] < landAt(h[0], h[2]) + 1) bad += 40; } if (q.cost + bad < bc) { bc = q.cost + bad; best = q; } }
+  let P = []; if (best && direct > 60) { const push = (r, i, s) => { for (; i >= 0 && i < r.n; i += s) P.push([r.p[i * 3], r.p[i * 3 + 1], r.p[i * 3 + 2]]); }; push(best.r, best.i, best.s); let u = best.end; const joints = []; while (u !== dest) { const r = CITY.roads[via[u]]; joints.push(P.length); if (r.a === u) { push(r, 1, 1); u = r.b; } else { push(r, r.n - 2, -1); u = r.a; } }
+    for (const j of joints) { const a = Math.max(1, j - 11), b = Math.min(P.length - 2, j + 11); for (let k = 0; k < 16; k++) for (let i = a; i <= b; i++) for (let q = 0; q < 3; q++) P[i][q] += ((P[i - 1][q] + P[i + 1][q]) / 2 - P[i][q]) * 0.5; relax(P, 7, a, b, 0.2); soften(P, a, b); } }
+  else P = [E.slice(), [E[0] + dir[0] * 4, E[1], E[2] + dir[2] * 4]].slice(0, 1);
+  // плавный выход с текущего курса
+  const b = P[0], c = P[Math.min(4, P.length - 1)], tb = P.length > 1 ? [c[0] - b[0], c[1] - b[1], c[2] - b[2]] : [b[0] - pos[0], b[1] - pos[1], b[2] - pos[2]], tl = Math.hypot(...tb) || 1, H = bridge(pos, dir, b, tb.map((q) => q / tl)), m = H.length;
+  const Q_ = H.concat(P); relax(Q_, 9, 3, m + 3, 0.2); for (let k = 0; k < 6; k++) { let up = 0; for (let i = 4; i < m; i++) { const q = Q_[i], c = crownTop(q[0], q[2]) + 1.6; if (q[1] < c) { up = 1; for (let w = -5; w <= 5; w++) { const e = Q_[i + w]; if (e && i + w > 2 && i + w < m + 3) e[1] += (c - q[1]) * (0.5 + 0.5 * Math.cos(w / 5 * 3.1416)); } } } if (!up) break; } soften(Q_, 3, m + 6); const R = even(Q_), n = R.length, p = new Float32Array(n * 3); R.forEach((q, i) => p.set(q, i * 3)); return { p, n, len: (n - 1) * GAP, dest };
+}
+
+/* ---------- Пассажиры ----------
+   k — множитель платы, mood — с каким настроением садится, hit — во сколько раз больнее удар, par — запас времени, w — вес: поворот и скорость */
+const GUESTS = {
+  stud: { name: 'Студентка', en: 'Student', k: 1.0, mood: 72, hit: 1, w: 1, par: 1.25 },
+  gran: { name: 'Бабушка Агафья', en: 'Granny Agatha', k: 1.1, mood: 60, hit: 0.35, w: 1, par: 1.3 },          // любит лихачить: без трюков скучает
+  prof: { name: 'Профессор Бородун', en: 'Professor Beardwell', k: 1.25, mood: 74, hit: 1.1, w: 1, par: 1.3 }, // ветер срывает шляпу
+  gob: { name: 'Гоблин Скрипуч', en: 'Creak the Goblin', k: 1.7, mood: 66, hit: 1.1, w: 1, par: 1.02 },        // спешит, платит щедро
+  troll: { name: 'Тролль Гоша', en: 'Gosha the Troll', k: 1.35, mood: 78, hit: 0.3, w: 0.8, par: 1.5 },         // тяжёлый: метла крушит препятствия
+  mer: { name: 'Русалка Мила', en: 'Mila the Mermaid', k: 1.5, mood: 78, hit: 1.2, w: 0.94, par: 1.4 },         // кадка расплёскивается, вода из озера доливает
+  drag: { name: 'Дракончик Уголёк', en: 'Ember the Dragon', k: 1.4, mood: 74, hit: 0.7, w: 1, par: 1.25 },     // чихает огнём: метлу бросает вперёд
+};
+const DAYS = [
+  { id: 1, look: 'r3', name: 'Первый день', time: 135, goal: [500, 1000, 1700], start: 'yard', yaw: 2.75, who: [['stud', 5], ['gran', 3]], mail: 0, script: [['stud', 'yard', 'inn'], ['gran', 'pier', 'square']], move: { tentacle: 0.5 } },
+  { id: 2, look: 'r1', name: 'Совы бастуют', time: 150, goal: [700, 1400, 2300], start: 'post', yaw: 0.2, who: [['stud', 3], ['gran', 3], ['prof', 4]], mail: 0.5, script: [['mail', 'post', 'square'], ['prof', 'square', 'inn']], move: { tentacle: 1 } },
+  { id: 3, look: 'r2', name: 'Туман и тролли', time: 160, goal: [850, 1700, 2700], start: 'mill', yaw: 1.7, who: [['stud', 2], ['gran', 2], ['prof', 2], ['troll', 5]], mail: 0.3, script: [['troll', 'mill', 'station']], move: { tentacle: 1, fall: 1 } },
+  { id: 4, look: 'r4', name: 'Ночная смена', time: 165, goal: [1000, 2000, 3200], start: 'square', yaw: 3.3, who: [['stud', 1], ['gran', 2], ['prof', 2], ['troll', 2], ['gob', 5]], mail: 0.3, script: [['gob', 'square', 'station']], move: { tentacle: 1, fall: 1, ghost: 1 } },
+  { id: 5, look: 'r5', name: 'Гроза', time: 170, goal: [1000, 2000, 3400], start: 'hut', yaw: 2.9, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 5]], mail: 0.3, script: [['mer', 'abbey', 'pier']], move: { tentacle: 1, fall: 1, spout: 1 } },
+  { id: 6, look: 'r6', name: 'Драконий рассвет', time: 180, goal: [1100, 2300, 3800], start: 'bridge', yaw: 0.1, who: [['gran', 2], ['prof', 1], ['troll', 2], ['gob', 2], ['mer', 2], ['drag', 5]], mail: 0.25, script: [['drag', 'nursery', 'station']], move: { tentacle: 1, fall: 1, jet: 1 } },
+];
+const FREE = { id: 0, look: 'r3', name: 'Вольный полёт', time: 1e9, goal: [0, 0, 0], start: 'yard', yaw: 2.75, who: Object.keys(GUESTS).map((k) => [k, 2]), mail: 0.3, script: [], move: { tentacle: 1, fall: 1, jet: 1 } };
+
+/* ---------- Смена ---------- */
+function newShift(day, o) {
+  buildCity(); o = o || {}; const T = day === 0 ? FREE : DAYS[clamp(day, 1, DAYS.length) - 1], rng = mulberry32((o.seed || 1) * 7919 + T.id * 131), up = (o.up || [0, 0, 0, 0, 0]).slice(), s = CITY.stops[o.start || T.start], back = dirOf(T.yaw, 0);
+  const x = s.ring[0] - back[0] * (o.back || 130), z = s.ring[2] - back[2] * (o.back || 130); let y = s.ring[1] + 16; for (let k = 0; k < 30 && (wallAt(x, y, z) < 7 || y < floorAt(x, z) + 14); k++) y += 5;
+  const G = { day: T, rng, up, look: o.look || T.look, t: 0, left: T.time, cash: 0, rides: [], over: false, ev: [], ev2: null, slow: 1, job: null, clients: [], trail: null, hat: null, seq: 0, gone: new Map(), combo: 0, comboT: 0, best: 0, seen: {}, coins: 0, hits: 0, stunts: 0, acc: 0, freeT: 0, idle: 0,
+    b: { x, y, z, yaw: T.yaw, p: -0.04, v: CFG.cruise, w: 0, ix: 0, iy: 0, fuel: 70, boost: false, safe: 0, near: 0, nearT: 0, skim: 0, scrape: 0, leaf: 0, dive: 0, dir: back, lost: 0, ti: 0 }, haz: CITY.props.filter((p) => MOVING[p.k] && (T.move[p.k] || 0) > ((p.seed * 17.3) % 1)) };
+  G.script = (o.script || T.script).slice(); fillClients(G); aim(G); return G;
+}
+const emit = (G, t, o) => G.ev.push({ t, ...o });
+/* Кто ждёт такси: не дальше соседних стоянок, один — поближе */
+function fillClients(G) {
+  const want = G.day.id === 1 ? 2 : 3, b = G.b, busy = new Set(G.clients.map((c) => c.stop)); if (G.job) busy.add(G.job.to);
+  while (G.clients.length < want) {
+    let who, from, to; const S = G.script.shift();
+    if (S) { [who, from, to] = S; if (busy.has(from)) continue; }
+    else {
+      const near = STOPS.filter((s) => !busy.has(s.id)).map((s) => { const p = CITY.stops[s.id].ring, dx = p[0] - b.x, dz = p[2] - b.z, d = Math.hypot(dx, p[1] - b.y, dz), c = (dx * b.dir[0] + dz * b.dir[2]) / (d || 1); return { s, d: d * (1.25 - 0.25 * c) + (d < 70 ? 900 : 0) }; }).sort((p, q) => p.d - q.d), k = Math.min(near.length - 1, G.clients.length === 0 ? (G.rng() * 2 | 0) : 1 + (G.rng() * 4 | 0)); from = near[k].s.id;
+      who = G.rng() < G.day.mail && !G.clients.some((c) => c.who === 'mail') ? 'mail' : pickW(G.rng, G.day.who); const { D } = distFrom(from), L = STOPS.filter((s) => D[s.id] > 380 && D[s.id] < (who === 'mail' ? 1500 : 1250)).map((s) => [s.id, who === 'mail' ? 0.2 + mailOn(from, s.id).length ** 2 : 1]); if (!L.length) continue; to = pickW(G.rng, L);
+    }
+    const len = distFrom(from).D[to], c = { id: ++G.seq, who, stop: from, to, len, pay: Math.round(who === 'mail' ? CFG.mailPay * Math.min(5, mailOn(from, to).length) : (CFG.fare0 + CFG.fareM * len) * GUESTS[who].k) }; G.clients.push(c); busy.add(from); emit(G, 'client', { id: c.id });
+  }
+}
+const mailCache = {};
+function mailOn(a, b) { // куда по пути заносить посылки
+  const key = a + b; if (mailCache[key]) return mailCache[key]; const { via } = distFrom(b), out = []; let u = a, s = 0; const used = new Set();
+  while (u !== b) { const r = CITY.roads[via[u]], f = r.a === u; for (const m of CITY.mail) { if (used.has(m.id)) continue; let bd = 1e9, bi = 0; for (let i = 0; i < r.n; i += 2) { const d = Math.hypot(r.p[i * 3] - m.p[0], r.p[i * 3 + 1] - m.p[1], r.p[i * 3 + 2] - m.p[2]); if (d < bd) { bd = d; bi = i; } } if (bd < CFG.mailR - 2) { used.add(m.id); out.push({ m, s: s + (f ? bi : r.n - 1 - bi) * GAP }); } } s += r.len; u = f ? r.b : r.a; }
+  out.sort((p, q) => p.s - q.s); const L = []; for (const q of out) if (!L.length || q.s - L[L.length - 1].s > 34) L.push(q); return (mailCache[key] = L);
+}
+/* Куда ведёт тропа: пассажир — к его цели, иначе к ближайшему клиенту */
+function aim(G, id) {
+  const b = G.b; let to = null, kind = 'gold'; if (G.job) to = G.job.to; else { let bd = 1e9; for (const c of G.clients) { const p = CITY.stops[c.stop].ring, dx = p[0] - b.x, dy = p[1] - b.y, dz = p[2] - b.z, d = Math.hypot(dx, dy, dz), k = d * (1.4 - 0.4 * (dx * b.dir[0] + dz * b.dir[2]) / (d || 1)); if (id === c.id || (id === undefined && k < bd)) { bd = k; to = c.stop; G.goal = c.id; } } kind = 'silver'; }
+  if (!to) { G.trail = null; return; } const T = route([b.x, b.y, b.z], b.dir, to), gap = kind === 'gold' ? CFG.coinGap : CFG.coinGap0; T.kind = kind; T.coins = []; T.i = 0; T.ci = 0;
+  for (let s = kind === 'gold' ? 26 : 34, k = 0; s < T.len - 14; s += gap, k++) { const i = s / GAP | 0, f = s / GAP - i, o = i * 3, q = (c) => T.p[o + c] + (T.p[Math.min(T.n - 1, i + 1) * 3 + c] - T.p[o + c]) * f; T.coins.push({ x: q(0), y: q(1), z: q(2), s, got: 0, v: kind === 'gold' && k % 9 === 8 ? 5 : 1 }); }
+  G.trail = T; b.ti = 0; b.lost = 0; emit(G, 'trail', { kind });
+}
+/* Трюк: чем длиннее серия, тем дороже */
+function stunt(G, kind, base, o) {
+  const j = G.job, g = j && GUESTS[j.who]; G.combo++; G.comboT = CFG.combo; G.best = Math.max(G.best, G.combo); G.stunts++; const v = Math.round(base * (1 + 0.12 * Math.min(G.combo - 1, 12)) * (j && j.who === 'gran' ? 1.5 : 1)); G.cash += v; if (j) { j.tips += v; j.stunts++; j.mood = clamp(j.mood + (j.who === 'gran' ? 15 : j.who === 'prof' ? 2 : 5), 0, 100); j.calm = 0; } G.b.fuel = Math.min(100, G.b.fuel + CFG.fuelStunt); emit(G, 'stunt', { kind, v, n: G.combo, ...o });
+}
+function hurt(G, by, k) { // удар: настроение, серия, скорость
+  const j = G.job, b = G.b; if (b.safe > 0) return; b.safe = CFG.safe; G.hits++; G.combo = 0; if (j) { j.hits++; j.mood = clamp(j.mood - (j.who === 'mail' ? 0 : 17 * GUESTS[j.who].hit * (k || 1) * (1 - 0.09 * G.up[4])), 0, 100); } emit(G, 'hit', { by });
+}
+
+const narrow = (b) => { for (const q of GATES) if (Math.abs(q.p[0] - b.x) < 52 && Math.abs(q.p[2] - b.z) < 52 && Math.abs(q.p[1] - b.y) < 24 && Math.hypot(q.p[0] - b.x, q.p[2] - b.z) < 52) return true; return false; }; // у лихих мест помощь держит крепче
+
+/* Один шаг физики */
+function step(G, inp, dt) {
+  const b = G.b, U = G.up, j = G.job, g = j && j.who !== 'mail' ? GUESTS[j.who] : null, load = g ? 1 - (1 - g.w) * (1 - 0.1 * U[0]) : 1; G.t += dt;
+  // ввод
+  b.ix += (clamp(inp.x || 0, -1, 1) - b.ix) * Math.min(1, dt * 16); b.iy += (clamp(inp.y || 0, -1, 1) - b.iy) * Math.min(1, dt * 16); const T = G.trail; let aw = 0, ap = 0, aidW = 0;
+  if (T) { // где мы на тропе и куда она зовёт
+    let bi = b.ti, bd = 1e9; for (let i = Math.max(0, b.ti - 4); i < Math.min(T.n, b.ti + 14); i++) { const o = i * 3, d = (T.p[o] - b.x) ** 2 + (T.p[o + 1] - b.y) ** 2 + (T.p[o + 2] - b.z) ** 2; if (d < bd) { bd = d; bi = i; } } b.ti = bi; bd = Math.sqrt(bd); b.off = bd;
+    const tight = narrow(b), li = Math.min(T.n - 1, bi + Math.max(3, Math.round(b.v * CFG.look * (tight ? 0.8 : 1) / GAP))) * 3, dx = T.p[li] - b.x, dy = T.p[li + 1] - b.y, dz = T.p[li + 2] - b.z, dh = Math.hypot(dx, dz), da = wrap(Math.atan2(dx, -dz) - b.yaw); aidW = (inp.hold ? 1 : 0) * (tight ? 1 : CFG.aid) * step01(CFG.aidR, 9, bd) * step01(2.4, 1.2, Math.abs(da)); const opp = Math.sign(da) !== Math.sign(b.ix) ? Math.abs(b.ix) : 0; aw = clamp(da * 3.1, -1.5, 1.5) * aidW * (1 - 0.8 * opp); ap = Math.atan2(dy, dh || 1);
+    b.lost = bd > 85 ? b.lost + dt : Math.max(0, b.lost - dt * 2); if (b.lost > 2.2) aim(G, G.job ? undefined : G.goal);
+  }
+  // увод от стены по курсу: чаще проскочишь впритирку, чем врежешься
+  let dw = 0, dp = 0, slow = 0; { const heavy = j && j.who === 'troll', L = b.v * CFG.dodgeT, f = (x, y, z) => Math.min(wallAt(x, y, z), heavy ? 9 : propsAt(x, y, z, G.gone)), R = [Math.cos(b.yaw), 0, Math.sin(b.yaw)];
+    for (const k of [0.5, 1, 1.5]) { const F = dirOf(b.yaw + b.w * CFG.dodgeT * k * 0.5, b.p), x = b.x + F[0] * L * k, y = b.y + F[1] * L * k, z = b.z + F[2] * L * k, d = f(x, y, z); if (d < CFG.dodgeD) { const n = solidGrad(x, y, z, f), q = Math.min(1.3, (CFG.dodgeD - d) / CFG.dodgeD) * (k > 1 ? CFG.dodgeFar : 1); slow = Math.max(slow, Math.min(1, q)); let sd = n[0] * R[0] + n[2] * R[2], up = n[1]; if (Math.abs(sd) < 0.35 && Math.abs(up) < 0.45) { const a = f(x + R[0] * 7, y, z + R[2] * 7), c = f(x - R[0] * 7, y, z - R[2] * 7), u = f(x, y + 7, z); if (u > a && u > c) up = 1; else sd = a > c ? 1 : -1; } if (Math.abs(sd) * q > Math.abs(dw)) dw = sd * q; if (Math.abs(up) * q > Math.abs(dp)) dp = up * q; }
+      const t = treeAt(x, y, z); if (t.d < 0.8 && t.stem < 3.4) { const sd = t.x * R[0] + t.z * R[2], q = 0.75 * (0.8 - t.d) / 2; if (Math.abs(q) > Math.abs(dw)) dw = (sd >= 0 ? 1 : -1) * Math.min(1, q); } } }
+  // поворот и тангаж
+  const agile = CFG.turn * (1 + 0.075 * U[3]) * load; b.w += (clamp(b.ix * agile * (1 - Math.min(0.7, Math.abs(dw)) * (b.ix * dw < 0 ? 1 : 0)) + aw + dw * CFG.dodge, -agile * (1.15 + Math.abs(dw)), agile * (1.15 + Math.abs(dw))) - b.w) * Math.min(1, dt * CFG.turnLag); b.yaw = wrap(b.yaw + b.w * dt);
+  let want = b.iy > 0 ? b.iy * CFG.up : b.iy * CFG.down; want += clamp(ap, -0.7, 0.7) * aidW / CFG.aid * 0.92 * (1 - Math.min(1, Math.abs(b.iy) * 1.1)) + dp * 0.8; if (b.y > CFG.roof) want = Math.min(want, -0.12 * (b.y - CFG.roof) / 20);
+  for (const s of [0.35, 0.8]) { const L = b.v * s, cx = b.x + b.dir[0] * L, cz = b.z + b.dir[2] * L, c = b.y - floorAt(cx, cz) - CFG.guard, slope = -c / Math.max(L, 6); if (slope > Math.tan(want)) want = Math.max(want, Math.atan(slope)); } want = Math.min(want, 1.15); b.p += (want - b.p) * Math.min(1, dt * CFG.pitchLag);
+  const far = Math.hypot(b.x, b.z); if (far > CFG.edge) { const da = wrap(Math.atan2(-b.x, b.z) - b.yaw); b.yaw = wrap(b.yaw + clamp(da, -1, 1) * dt * clamp((far - CFG.edge) / 60, 0, 2.2)); }
+  // скорость
+  b.boost = (!!inp.boost && b.fuel > 0.5) || b.sneeze > 0; if (inp.boost && b.fuel > 0 && !(b.sneeze > 0)) b.fuel = Math.max(0, b.fuel - CFG.fuelBurn * (1 - 0.07 * U[1]) * dt); else b.fuel = Math.min(100, b.fuel + CFG.fuelIdle * dt); if (b.fuel <= 0.5) b.dry = 0.6; b.dry = Math.max(0, (b.dry || 0) - dt); if (b.dry > 0 && !(b.sneeze > 0)) b.boost = false;
+  const cr = CFG.cruise * (1 + 0.05 * U[0]) * (0.86 + 0.14 * load), vt = cr * (1 - CFG.brake * slow) * (b.boost ? CFG.boostK * (1 + 0.035 * U[1]) : 1) - Math.sin(b.p) * CFG.slope - Math.abs(b.w) * 2.2; b.v += (vt - b.v) * Math.min(1, dt * (vt > b.v ? CFG.accUp * (b.boost ? 2.6 : 1) : lerp(CFG.accDn, CFG.brakeLag, slow))); b.sneeze = Math.max(0, (b.sneeze || 0) - dt);
+  b.dir = dirOf(b.yaw, b.p); b.x += b.dir[0] * b.v * dt; b.y += b.dir[1] * b.v * dt; b.z += b.dir[2] * b.v * dt; b.safe = Math.max(0, b.safe - dt);
+  touch(G, dt); hazards(G, dt); world(G, dt); jobs(G, dt);
+  // серия, время, дорожка опыта
+  if (G.combo && (G.comboT -= dt) <= 0) { if (G.combo > 2) emit(G, 'chain', { n: G.combo }); G.combo = 0; }
+  if (!(j && j.st === 'board')) G.left -= dt; if (G.left <= 0 && !G.over) { if (!G.job || G.left < -CFG.over) { G.over = true; if (G.job) { emit(G, 'fled', { who: G.job.who }); G.job = null; } emit(G, 'over'); } else if (!G.late) { G.late = true; emit(G, 'late'); } }
+}
+/* Стены, земля, кроны */
+function touch(G, dt) {
+  const b = G.b, R = CFG.body, gone = G.gone, heavy = G.job && G.job.who === 'troll', f = (x, y, z) => Math.min(wallAt(x, y, z), propsAt(x, y, z, gone));
+  const dp = propsAt(b.x, b.y, b.z, gone), ph = propHit, dw = wallAt(b.x, b.y, b.z), wn = wallName; let d = Math.min(dp, dw);
+  if (d < R) {
+    if (dp < dw && heavy && ph && ph.k !== 'isle' && ph.k !== 'hut') { gone.set(ph.id, G.t); emit(G, 'smash', { id: ph.id, k: ph.k }); stunt(G, 'smash', 9); b.v *= 0.93; }
+    else {
+      const n = solidGrad(b.x, b.y, b.z, f).slice(), vx = b.dir[0] * b.v, vy = b.dir[1] * b.v, vz = b.dir[2] * b.v, vn = vx * n[0] + vy * n[1] + vz * n[2]; for (let k = 0; k < 1; k++) { b.x += n[0] * (R - d); b.y += n[1] * (R - d); b.z += n[2] * (R - d); }
+      if (vn < 0) { const hard = -vn > CFG.hitV * Math.max(1, b.v / CFG.cruise), e = hard ? 1.35 : 1.04, x = vx - n[0] * vn * e, y = vy - n[1] * vn * e, z = vz - n[2] * vn * e, l = Math.hypot(x, y, z) || 1; b.yaw = Math.atan2(x, -z); b.p = clamp(Math.asin(clamp(y / l, -1, 1)), -0.9, 0.9); b.dir = [x / l, y / l, z / l]; if (hard) { b.v = Math.max(15, l * CFG.hitKeep); hurt(G, dp < dw && ph ? ph.k : 'wall'); } else { b.v = Math.max(20, b.v * (1 - 0.45 * dt)); b.scrape += dt; if (b.scrape > 0.12) { b.scrape = 0; emit(G, 'scrape'); if (G.job && G.job.who !== 'mail') G.job.mood = clamp(G.job.mood - 0.9 * GUESTS[G.job.who].hit, 0, 100); } } }
+    } b.near = 0; b.nearT = 0;
+  } else if (d < CFG.nearD) { if (!b.nearT) b.near = d; b.near = Math.min(b.near, d); b.nearT += dt; }
+  else if (d > CFG.nearD + 1.2 && b.nearT) { if (b.safe <= 0 && b.v > 26 && (b.nearCd || 0) < G.t) { stunt(G, 'near', b.near < 2 ? 7 : 5); b.nearCd = G.t + 0.7; } b.nearT = 0; }
+  const fl = landAt(b.x, b.z), low = Math.max(fl, 0); if (b.y < low + 1.0) { b.y = low + 1.0; if (b.p < 0) b.p = 0.02; if (fl > 0.3) { b.scrape += dt; if (b.scrape > 0.15) { b.scrape = 0; emit(G, 'scrape', { ground: 1 }); } } }
+  if (fl < -0.4 && b.y < 3.6) { b.skim += dt; if (b.skim > 0.55) { b.skim -= 0.55; G.skims = (G.skims || 0) + 1; if (G.skims % 3 === 1) stunt(G, 'skim', 2); emit(G, 'skim'); } } else b.skim = Math.max(0, b.skim - dt * 2);
+  const tr = treeAt(b.x, b.y, b.z); if (tr.d < 0.4) { b.leaf += dt; b.v = Math.max(24, b.v * (1 - 0.55 * dt)); if (b.leaf > 0.07) { b.leaf = 0; emit(G, 'leaves'); } if (tr.stem < 0.6 && !(b.bark > G.t)) { b.bark = G.t + 0.5; b.x += tr.x * 0.7; b.z += tr.z * 0.7; b.v *= 0.80; b.yaw = wrap(b.yaw + (b.dir[0] * tr.z * -1 - b.dir[2] * -tr.x > 0 ? 1 : -1) * 0.12); emit(G, 'branch'); if (G.job && G.job.who !== 'mail') G.job.mood = clamp(G.job.mood - 5 * GUESTS[G.job.who].hit, 0, 100); } }
+  if (b.p < -0.5) b.dive += b.v * -Math.sin(b.p) * dt; else { if (b.dive > 46) stunt(G, 'dive', 8); b.dive = 0; }
+}
+function hazards(G) {
+  const b = G.b, R = CFG.body; if (b.safe > 0) return; const near = (q) => Math.abs(q.x - b.x) < 26 && Math.abs(q.z - b.z) < 26; const hit = (d, by) => { if (d < R - 0.15) { hurt(G, by); b.v = Math.max(17, b.v * 0.62); return true; } if (d < 3 && (b.hazCd || 0) < G.t) { b.hazCd = G.t + 1.3; stunt(G, 'dodge', 6); } return false; };
+  for (const p of G.haz) { if (!near(p)) continue; const h = hazard(p, G.t); let d = 99; for (const q of h.body) d = Math.min(d, bodyDist(q, b.x, b.y, b.z)); if (d < 6 && hit(d, p.k)) return; }
+  if (Math.abs(b.x - SAIL.p[0]) < 26 && Math.abs(b.z - SAIL.p[2]) < 26) for (const q of sailsAt(G.t)) if (hit(bodyDist(q, b.x, b.y, b.z), 'sail')) return;
+  if (Math.abs(b.x - ORB.p[0]) < 26 && Math.abs(b.z - ORB.p[2]) < 26 && hit(orbDist(b.x, b.y, b.z, G.t), 'orb')) return;
+}
+/* Монеты, лихие места */
+function world(G, dt) {
+  const b = G.b, T = G.trail, px = b.px === undefined ? b.x : b.px, py = b.py === undefined ? b.y : b.py, pz = b.pz === undefined ? b.z : b.pz, reach = CFG.coinR + 0.8 * G.up[2];
+  if (T) for (let i = Math.max(0, T.ci - 3); i < T.coins.length; i++) { const c = T.coins[i]; if (c.got) { if (i === T.ci) T.ci++; continue; } const s = b.ti * GAP; if (c.s > s + 40) break; const dx = b.x - c.x, dy = b.y - c.y, dz = b.z - c.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 < reach * reach) { c.got = G.t; G.coins += c.v; G.cash += c.v; b.fuel = Math.min(100, b.fuel + CFG.fuelCoin * (1 + 0.12 * G.up[2]) * (c.v > 1 ? 4 : 1)); if (G.combo) G.comboT = Math.max(G.comboT, CFG.combo * 0.55); if (G.job) { G.job.coins += c.v; G.job.mood = clamp(G.job.mood + (G.job.who === 'gob' ? 0.8 : 0.35), 0, 100); } emit(G, 'coin', { x: c.x, y: c.y, z: c.z, v: c.v }); } else if (c.s < s - 14 && i === T.ci) T.ci++; }
+  for (const q of GATES) { const dx = b.x - q.p[0], dy = b.y - q.p[1], dz = b.z - q.p[2]; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue; const d = Math.hypot(dx, dy, dz); let ok = false; if (!q.n[0] && !q.n[2]) ok = d < q.r; else { const a = dx * q.n[0] + dz * q.n[2], a0 = (px - q.p[0]) * q.n[0] + (pz - q.p[2]) * q.n[2]; ok = a * a0 <= 0 && d < q.r; } if (ok && (G.seen[q.id] || -99) < G.t - 9) { G.seen[q.id] = G.t; stunt(G, 'gate', 16, { gate: q.id }); } }
+  b.px = b.x; b.py = b.y; b.pz = b.z;
+}
+/* Клиенты: посадка, поездка, высадка, посылки, причуды */
+function jobs(G, dt) {
+  const b = G.b; let j = G.job;
+  if (!j) { G.freeT += dt; G.slow = Math.min(1, G.slow + dt * 2.4);
+    if (!(G.left <= 0)) for (const c of G.clients) { const r = CITY.stops[c.stop].ring; if ((b.x - r[0]) ** 2 + ((b.y - r[1]) * 0.8) ** 2 + (b.z - r[2]) ** 2 < CFG.ringR ** 2) { j = G.job = { who: c.who, from: c.stop, to: c.to, pay: c.pay, len: c.len, st: 'board', t: 0, time: 0, mood: c.who === 'mail' ? 80 : GUESTS[c.who].mood + 2 * G.up[4], tips: 0, coins: 0, stunts: 0, hits: 0, calm: 0, drops: null, water: 1, par: 0, sent: 0, close: 0 }; G.clients.splice(G.clients.indexOf(c), 1); aim(G); j.par = (G.trail.len / CFG.cruise) * (c.who === 'mail' ? 1.3 : GUESTS[c.who].par) + 1.5; j.drops = mailFor(G, j); emit(G, 'board', { who: c.who, from: c.stop, to: c.to }); break; } }
+    return; }
+  j.t += dt; if (j.st === 'board') { G.slow = CFG.slow; if (j.t > CFG.boardT * CFG.slow) { j.st = 'ride'; j.t = 0; emit(G, 'seat', { who: j.who }); fillClients(G); } return; }
+  G.slow = Math.min(1, G.slow + dt * 2.4); j.time += dt; const g = j.who === 'mail' ? null : GUESTS[j.who]; j.calm += dt;
+  if (g) quirks(G, j, g, dt);
+  for (const q of j.drops) { if (q.done) continue; const m = q.m.p, dx = m[0] - b.x, dy = m[1] - b.y, dz = m[2] - b.z, d = Math.hypot(dx, dy, dz), ah = dx * b.dir[0] + dy * b.dir[1] + dz * b.dir[2]; q.min = Math.min(q.min, d); if (d < CFG.mailR && (ah < d * 0.72 || d < 7)) { q.done = G.t; const near = clamp(1 - (q.min - 5) / 12, 0, 1), v = Math.round((j.who === 'mail' ? CFG.mailPay * 0.55 : 4) * (1 + near)); G.cash += v; j.tips += v; j.sent++; if (near > 0.75) j.close++; G.combo++; G.comboT = CFG.combo; b.fuel = Math.min(100, b.fuel + 8); emit(G, 'mail', { p: m, v, near, n: j.sent, of: j.drops.length }); } else if (ah < -26 && d < 90) { q.done = -1; if (j.who === 'mail') { j.mood = Math.max(0, j.mood - 14); emit(G, 'missed', { p: m }); } } }
+  const r = CITY.stops[j.to].ring; if ((b.x - r[0]) ** 2 + ((b.y - r[1]) * 0.8) ** 2 + (b.z - r[2]) ** 2 < CFG.ringR ** 2) finish1(G, j);
+}
+function mailFor(G, j) { const L = mailOn(j.from, j.to), max = j.who === 'mail' ? 6 : 2; let P = L; if (L.length > max) { P = []; for (let i = 0; i < max; i++) P.push(L[Math.floor((i + 0.5) * L.length / max)]); } return P.map((q) => ({ m: q.m, done: 0, min: 1e9 })); }
+function quirks(G, j, g, dt) {
+  const b = G.b, m = (v) => { j.mood = clamp(j.mood + v, 0, 100); };
+  if (j.time > j.par) m(-dt * (j.who === 'gob' ? 2.6 : 1.2));
+  if (j.who === 'gran') { if (j.calm > 3) m(-dt * 3.2); if (b.boost) m(dt * 3); }
+  else if (j.who === 'mer') { if (Math.abs(b.w) > 1.25 || b.p < -0.6) m(-dt * 5); if (b.y < 5 && landAt(b.x, b.z) < 0) { if (j.mood < 98) j.wet = (j.wet || 0) + dt; m(dt * 14); if ((j.wet || 0) > 0.9) { j.wet = 0; emit(G, 'refill'); } } }
+  else if (j.who === 'drag') { j.nose = (j.nose === undefined ? 3.4 : j.nose) - dt; if (j.nose < 0.9 && !j.ach) { j.ach = 1; emit(G, 'ach'); } if (j.nose <= 0) { j.nose = 4.6 + 2 * G.rng(); j.ach = 0; b.sneeze = 1.15; b.fuel = Math.min(100, b.fuel + 6); emit(G, 'sneeze'); for (const p of CITY.props) if (!p.moving && !G.gone.has(p.id) && p.k !== 'isle' && p.k !== 'hut' && p.body) { const dx = p.x - b.x, dy = p.y - b.y, dz = p.z - b.z, d = Math.hypot(dx, dy, dz); if (d < 62 && (dx * b.dir[0] + dz * b.dir[2]) / (d || 1) > 0.93) { G.gone.set(p.id, G.t); emit(G, 'smash', { id: p.id, k: p.k, fire: 1 }); stunt(G, 'smash', 6); } } } }
+  else if (j.who === 'prof') { if (!j.hat && j.time > 4.5 + (j.len % 5) && G.trail && G.trail.n - b.ti > 40) { j.hat = 1; G.hat = { s: b.ti * GAP + 34, x: 0, y: 0, z: 0, t: 0, ph: G.rng() * 6 }; emit(G, 'hat'); }
+    if (G.hat && G.trail) { const h = G.hat, T = G.trail; h.t += dt; h.s += dt * lerp(b.v * 0.92, CFG.cruise * 0.70, step01(1.2, 4.5, h.t)); const i = Math.min(T.n - 2, h.s / GAP | 0), o = i * 3, tx = T.p[o + 3] - T.p[o], tz = T.p[o + 5] - T.p[o + 2], tl = Math.hypot(tx, tz) || 1, q = Math.sin(h.t * 1.9 + h.ph) * 4.2 * Math.min(1, h.t); h.x = T.p[o] - tz / tl * q; h.y = T.p[o + 1] + Math.sin(h.t * 2.7) * 1.6 + 0.6; h.z = T.p[o + 2] + tx / tl * q; const d = Math.hypot(h.x - b.x, h.y - b.y, h.z - b.z); if (h.t > 0.8 && d < 3.6 + 0.5 * G.up[2]) { G.hat = null; j.hat = 2; m(20); stunt(G, 'hat', 16); } else if (h.t > 11 || b.ti * GAP > h.s + 12 || i >= T.n - 3) { G.hat = null; j.hat = 3; m(-16); emit(G, 'nohat'); } } }
+}
+const starsOf = (m) => (m >= 82 ? 5 : m >= 62 ? 4 : m >= 42 ? 3 : m >= 22 ? 2 : 1);
+function finish1(G, j) {
+  const mail = j.who === 'mail', all = j.drops.length ? j.sent / j.drops.length : 1; if (mail) j.mood = clamp(40 + 60 * all - j.hits * 4, 0, 100); const stars = starsOf(j.mood), fast = j.time < j.par * 0.86, tip = Math.round(j.pay * [0, 0.05, 0.15, 0.35, 0.7][stars - 1]), quick = fast ? Math.round(j.pay * 0.2) + 3 : 0, bonus = G.day.id ? [0, 2, 4, 6, 8][stars - 1] + (fast ? 2 : 0) : 0, sum = (mail ? 0 : j.pay) + tip + quick; G.cash += sum; G.left += bonus; G.hat = null;
+  const ride = { who: j.who, from: j.from, to: j.to, stars, pay: j.pay, tip, quick, sum, bonus, mood: j.mood, hits: j.hits, stunts: j.stunts, hat: j.hat || 0, time: j.time, par: j.par, coins: j.coins, tips: j.tips, sent: j.sent, of: j.drops.length, fast }; G.rides.push(ride); G.job = null; G.slow = CFG.slow * 1.3; G.freeT = 0; emit(G, 'drop', ride); fillClients(G); aim(G);
+}
+/* Продвинуть игру на dt настоящих секунд; возвращает долю недосчитанного шага */
+function advance(G, inp, dt) { G.acc += Math.min(dt, 0.1) * G.slow; while (G.acc >= CFG.step && !G.over) { G.acc -= CFG.step; step(G, inp, CFG.step); } return G.acc; }
+
+/* ---------- Итог смены и мастерская ---------- */
+function result(G) { const n = G.rides.length, avg = n ? G.rides.reduce((a, r) => a + r.stars, 0) / n : 0, stars = G.day.goal.filter((q) => G.cash >= q && n > 0).length; return { cash: Math.round(G.cash), rides: n, avg, stars: G.day.id ? stars : 0, best: G.best, hits: G.hits, stunts: G.stunts, coins: G.coins }; }
+const costOf = (lv) => COST[lv];
+const PARTS = [
+  { id: 'shaft', name: 'Древко', en: 'Shaft', does: 'летит быстрее', doesEn: 'flies faster' },
+  { id: 'twigs', name: 'Прутья', en: 'Twigs', does: 'газ сильнее и дольше', doesEn: 'stronger, longer boost' },
+  { id: 'magnet', name: 'Кольца', en: 'Rings', does: 'тянут монеты издалека', doesEn: 'pull coins from afar' },
+  { id: 'grip', name: 'Стремена', en: 'Stirrups', does: 'поворачивает резче', doesEn: 'turns sharper' },
+  { id: 'seat', name: 'Седло', en: 'Saddle', does: 'пассажир добрее', doesEn: 'happier passengers' },
+];
+/* Сохранение: day — какая смена следующая (7 — все пройдены), up — уровни мастерской, stars и best — по сменам */
+const newSave = () => ({ v: 1, day: 1, up: [0, 0, 0, 0, 0], purse: 0, stars: [0, 0, 0, 0, 0, 0], best: [0, 0, 0, 0, 0, 0], rides: 0, parcels: 0, sum: 0, met: 0, unlockAll: false, body: 'm', house: 1 });
+/* Закрыть смену: деньги всегда ваши, следующая смена открывается с первой звезды */
+function settle(S, G) {
+  const r = result(G), i = G.day.id - 1; S.purse += r.cash; S.rides += r.rides; S.sum += G.rides.reduce((a, q) => a + q.stars, 0); S.parcels += G.rides.reduce((a, q) => a + (q.sent || 0), 0); r.pass = i < 0 || r.stars > 0; r.record = false; r.next = false;
+  if (i >= 0) { r.record = r.cash > S.best[i] && S.best[i] > 0; S.best[i] = Math.max(S.best[i], r.cash); S.stars[i] = Math.max(S.stars[i], r.stars); if (r.pass && S.day === G.day.id) { S.day++; r.next = true; } } if (r.rides) S.met = 1; return r;
+}
+const cost = (S, k) => (S.up[k] < 5 ? COST[S.up[k]] : 0);
+function buy(S, k) { const c = cost(S, k); if (!c || S.purse < c) return false; S.purse -= c; S.up[k]++; return true; }
+
+/* ---------- Боты: ведут метлу по тропе с ошибками ---------- */
+const BOTS = {
+  zero: { none: true }, random: { rnd: true },
+  novice: { lag: 0.30, err: 0.42, gain: 1.7, boost: 0, look: 0.66 }, casual: { lag: 0.18, err: 0.22, gain: 2.1, boost: 0.35, look: 0.56 }, pro: { lag: 0.08, err: 0.07, gain: 2.7, boost: 0.9, look: 0.48 },
+};
+const straight = (T, i, k) => { const a = i * 3, b = Math.min(T.n - 2, i + (k >> 1)) * 3, c = Math.min(T.n - 1, i + k) * 3, u = [0, 1, 2].map((q) => T.p[b + q] - T.p[a + q]), v = [0, 1, 2].map((q) => T.p[c + q] - T.p[b + q]); return Math.acos(clamp((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / ((Math.hypot(...u) * Math.hypot(...v)) || 1), -1, 1)); }; // насколько тропа изгибается впереди
+function botInput(G, B, dt) {
+  const S = G.bot || (G.bot = { rng: mulberry32(G.day.id * 97 + 5), q: [], nx: 0, ny: 0, t: 0, x: 0, y: 0 }), b = G.b, T = G.trail; if (B.none) return { x: 0, y: 0, boost: false, hold: false };
+  S.t -= dt; if (S.t <= 0) { S.t = 0.35 + 0.4 * S.rng(); S.nx = (S.rng() * 2 - 1); S.ny = (S.rng() * 2 - 1); } if (B.rnd) return { x: S.nx, y: S.ny * 0.6, boost: S.nx > 0.7, hold: true }; if (!T) return { x: 0, y: 0, hold: true };
+  let tx, ty, tz; const h = G.hat && G.hat.t > 0.4 ? G.hat : null; if (h && B.gain > 1.9) { tx = h.x; ty = h.y; tz = h.z; } else { const i = Math.min(T.n - 1, b.ti + Math.round(b.v * B.look / GAP)) * 3; tx = T.p[i]; ty = T.p[i + 1]; tz = T.p[i + 2]; }
+  const dx = tx - b.x, dy = ty - b.y, dz = tz - b.z, da = wrap(Math.atan2(dx, -dz) - b.yaw), dp = Math.atan2(dy, Math.hypot(dx, dz)); let x = clamp(da * B.gain, -1, 1), y = clamp((dp > 0 ? dp / CFG.up : dp / CFG.down) * 1.05, -1, 1);
+  for (const p of G.haz) { if (Math.abs(p.x - b.x) > 60 || Math.abs(p.z - b.z) > 60) continue; const q = hazard(p, G.t + 0.7); for (const c of q.body) { const X = b.x + b.dir[0] * b.v * 0.7, Y = b.y + b.dir[1] * b.v * 0.7, Z = b.z + b.dir[2] * b.v * 0.7, d = bodyDist(c, X, Y, Z); if (d < 4.5 && B.gain > 1.8) { const s = (p.x - b.x) * Math.cos(b.yaw) + (p.z - b.z) * Math.sin(b.yaw); x = clamp(x + (s > 0 ? -0.8 : 0.8), -1, 1); break; } } }
+  S.q.push([x, y]); const n = Math.max(1, Math.round(B.lag / dt)); while (S.q.length > n) S.q.shift(); const [qx, qy] = S.q[0]; return { x: clamp(qx + S.nx * B.err, -1, 1), y: clamp(qy + S.ny * B.err * 0.7, -1, 1), boost: B.boost > 0 && b.fuel > (b.boost ? 4 : 100 - 90 * B.boost) && Math.abs(da) < 0.35 && straight(T, b.ti, 20) < 0.42, hold: true };
+}
+function playShift(day, bot, o) { const G = newShift(day, o), B = BOTS[bot], dt = 1 / 60, log = []; G.log = log; let guard = 0; while (!G.over && guard++ < 60 * 420) { advance(G, botInput(G, B, dt), dt); if (o && o.on) for (const e of G.ev) o.on(e, G); G.ev.length = 0; } return G; }
